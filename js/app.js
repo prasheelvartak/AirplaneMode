@@ -31,8 +31,25 @@ class SkyLogApp {
     document.documentElement.setAttribute('data-theme', currentTheme);
     this.updateThemeButtonIcon(currentTheme);
 
-    // Initialize map with current theme
-    this.map.init(currentTheme);
+    // Initialize map safely with current theme (never let map init errors block the rest of the app)
+    try {
+      this.map.init(currentTheme);
+    } catch (err) {
+      console.error('Map initialization failed:', err);
+    }
+
+    // If Leaflet loads asynchronously via fallback CDN, mount the map seamlessly
+    window.addEventListener('leaflet:loaded', () => {
+      if (!this.map.isInitialized) {
+        try {
+          const activeTheme = document.documentElement.getAttribute('data-theme') || currentTheme;
+          this.map.init(activeTheme);
+          this.map.setFlights(this.store.getFlights());
+        } catch (err) {
+          console.error('Deferred map initialization failed:', err);
+        }
+      }
+    });
     
     // Subscribe to store updates
     this.store.subscribe((flights, settings) => {
@@ -173,16 +190,7 @@ class SkyLogApp {
       if (mobilePillEl) mobilePillEl.textContent = `${count} Flights`;
       
       // Auto center map to filtered airline routes
-      const activeAirports = [];
-      for (const f of allFlights) {
-        if (f.airlineCode === airlineVal || (f.airlineRaw && f.airlineRaw.includes(airlineVal))) {
-          if (f.fromAirport && f.fromAirport.lat) activeAirports.push([f.fromAirport.lat, f.fromAirport.lon]);
-          if (f.toAirport && f.toAirport.lat) activeAirports.push([f.toAirport.lat, f.toAirport.lon]);
-        }
-      }
-      if (activeAirports.length > 0 && this.map.map) {
-        this.map.map.fitBounds(L.latLngBounds(activeAirports).pad(0.15), { animate: true, duration: 0.8 });
-      }
+      this.map.fitAll();
     }
   }
 

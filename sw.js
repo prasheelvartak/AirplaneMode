@@ -1,5 +1,5 @@
-// AirplaneMode Service Worker v1.0
-const CACHE_NAME = 'airplanemode-v1';
+// AirplaneMode Service Worker v2.0
+const CACHE_NAME = 'airplanemode-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -45,21 +45,21 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  // Only cache GET requests, bypass external API or cross-origin POST
+  // Only handle same-origin GET requests; never intercept map tiles, CDNs, or API calls
   if (event.request.method !== 'GET') return;
-  
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+
   event.respondWith(
-    caches.match(event.request).then(cached => {
-      const networked = fetch(event.request)
-        .then(response => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const cacheCopy = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put(event.request, cacheCopy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || networked;
-    })
+    fetch(event.request)
+      .then(response => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const cacheCopy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, cacheCopy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

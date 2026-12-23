@@ -64,7 +64,7 @@ export default async function handler(req, res) {
       parts.push({ text: systemPrompt + "\nInput Text:\n" + text });
     }
 
-    const models = ['gemini-2.5-flash', 'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
+    const models = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-flash-latest'];
     let lastErr = null;
 
     for (const model of models) {
