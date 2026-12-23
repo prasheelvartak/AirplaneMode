@@ -27,27 +27,60 @@ export class FlightMap {
   }
 
   init(initialTheme = 'dark') {
-    if (this.isInitialized || !document.getElementById(this.containerId)) return;
+    const container = document.getElementById(this.containerId);
+    if (this.isInitialized || !container) return;
     this.currentTheme = initialTheme;
     this.currentBasemap = initialTheme === 'light' ? 'light' : 'dark';
 
-    // Initialize Leaflet map with bounded global view (locks world bounds, zero black void)
+    if (typeof L === 'undefined') {
+      console.warn('Leaflet library (L) is not available yet; rendering offline map notice.');
+      container.innerHTML = `
+        <div class="map-offline-fallback">
+          <div class="map-offline-card">
+            <div class="map-offline-icon">🗺️</div>
+            <h3>Map Tiles Unavailable</h3>
+            <p>The interactive map library couldn't load (you may be offline or on a restricted network). All your flights, analytics, and tools still work normally.</p>
+            <button class="btn btn-secondary btn-sm mt-3" onclick="window.location.reload()">🔄 Retry Map</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // Clear any offline fallback markup before Leaflet mounts
+    container.innerHTML = '';
+
+    // Initialize Leaflet map with bounded global view and fractional zoom support
     this.map = L.map(this.containerId, {
       center: [25, 0],
-      zoom: 2.2,
-      minZoom: 1.9,
+      zoom: 2.25,
+      minZoom: 2,
       maxZoom: 12,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
       maxBounds: [[-85, -180], [85, 180]],
-      maxBoundsViscosity: 1.0,
+      maxBoundsViscosity: 0.85,
       worldCopyJump: false,
       zoomControl: false,
       attributionControl: false
     });
 
+    this.tileErrorCount = 0;
     this.tileLayer = L.tileLayer(this.getTileUrl(this.currentBasemap), {
       subdomains: 'abcd',
-      maxZoom: 19
+      maxZoom: 19,
+      noWrap: true,
+      bounds: [[-85, -180], [85, 180]]
     }).addTo(this.map);
+
+    // Automatic fallback to OpenStreetMap if CartoDB tiles fail repeatedly
+    this.tileLayer.on('tileerror', () => {
+      this.tileErrorCount++;
+      if (this.tileErrorCount === 4 && this.currentBasemap !== 'osm') {
+        console.warn('Primary basemap tiles failed; falling back to OpenStreetMap tiles.');
+        this.setBasemap('osm');
+      }
+    });
 
     // Zoom control at bottom right
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
@@ -111,14 +144,8 @@ export class FlightMap {
     this.render();
   }
 
-  render() {
-    if (!this.isInitialized || !this.map) return;
-
-    this.routeLayerGroup.clearLayers();
-    this.airportLayerGroup.clearLayers();
-
-    // Filter flights according to active filter
-    const filteredFlights = this.flights.filter(f => {
+  getFilteredFlights() {
+    return this.flights.filter(f => {
       if (this.activeFilter.year !== 'all') {
         const flightYear = new Date(f.date).getFullYear().toString();
         if (flightYear !== this.activeFilter.year) return false;
@@ -145,6 +172,16 @@ export class FlightMap {
       }
       return true;
     });
+  }
+
+  render() {
+    if (!this.isInitialized || !this.map) return;
+
+    this.routeLayerGroup.clearLayers();
+    this.airportLayerGroup.clearLayers();
+
+    // Filter flights according to active filter
+    const filteredFlights = this.getFilteredFlights();
 
     // Aggregate routes to determine route frequency & styles
     const routeMap = new Map();
@@ -373,11 +410,14 @@ export class FlightMap {
   }
 
   fitAll() {
-    if (!this.map) return;
+    if (!this.map || typeof L === 'undefined') return;
+    const filteredFlights = this.getFilteredFlights();
     const activeAirports = [];
-    for (const f of this.flights) {
-      if (f.fromAirport && f.fromAirport.lat) activeAirports.push([f.fromAirport.lat, f.fromAirport.lon]);
-      if (f.toAirport && f.toAirport.lat) activeAirports.push([f.toAirport.lat, f.toAirport.lon]);
+    for (const f of filteredFlights) {
+      const fromAp = f.fromAirport?.lat ? f.fromAirport : getAirport(f.fromCode);
+      const toAp = f.toAirport?.lat ? f.toAirport : getAirport(f.toCode);
+      if (fromAp && (fromAp.lat || fromAp.lon)) activeAirports.push([fromAp.lat, fromAp.lon]);
+      if (toAp && (toAp.lat || toAp.lon)) activeAirports.push([toAp.lat, toAp.lon]);
     }
     if (activeAirports.length > 0) {
       this.map.fitBounds(L.latLngBounds(activeAirports).pad(0.15), { animate: true, duration: 1 });

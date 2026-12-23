@@ -276,6 +276,10 @@ export function getGreatCircleArc(startLat, startLon, endLat, endLon, points = 6
     return [[startLat, startLon], [endLat, endLon]];
   }
 
+  const segments = [[]];
+  let prevLat = null;
+  let prevLon = null;
+
   for (let i = 0; i <= points; i++) {
     const f = i / points;
     const A = Math.sin((1 - f) * d) / Math.sin(d);
@@ -288,8 +292,20 @@ export function getGreatCircleArc(startLat, startLon, endLat, endLon, points = 6
     const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * 180 / Math.PI;
     const lon = Math.atan2(y, x) * 180 / Math.PI;
 
-    coords.push([lat, lon]);
+    if (prevLon !== null && Math.abs(lon - prevLon) > 180) {
+      const boundaryLon = prevLon > 0 ? 180 : -180;
+      const adjustedLon = lon > prevLon ? lon - 360 : lon + 360;
+      const t = (boundaryLon - prevLon) / (adjustedLon - prevLon);
+      const crossLat = prevLat + t * (lat - prevLat);
+
+      segments[segments.length - 1].push([crossLat, boundaryLon]);
+      segments.push([[crossLat, -boundaryLon]]);
+    }
+
+    segments[segments.length - 1].push([lat, lon]);
+    prevLat = lat;
+    prevLon = lon;
   }
 
-  return coords;
+  return segments.length === 1 ? segments[0] : segments;
 }

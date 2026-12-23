@@ -77,6 +77,20 @@ export class AircraftRegistryView {
     const sortedTypes = Array.from(typesMap.values()).sort((a, b) => b.flightCount - a.flightCount);
     const sortedRegs = Array.from(regMap.values()).sort((a, b) => b.flightCount - a.flightCount);
 
+    if (!this.flights || this.flights.length === 0) {
+      container.innerHTML = `
+        <div class="aircraft-view-wrapper">
+          <div class="empty-state-card">
+            <div class="empty-icon">🛩️</div>
+            <h3>No Aircraft Logged Yet</h3>
+            <p>Log a flight or import your flight history to see your fleet breakdown and individual airframe registrations.</p>
+            <button class="btn btn-primary mt-3" onclick="window.app.openAddFlightModal()">➕ Log First Flight</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     container.innerHTML = `
       <div class="aircraft-view-wrapper">
         <div class="section-intro">
