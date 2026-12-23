@@ -26,6 +26,12 @@
 </head>
 <body>
   <div class="app-container">
+
+    <!-- Read-Only Shared Dashboard Banner (shown only on /?share=<slug>) -->
+    <div id="share-readonly-banner" class="share-readonly-banner" style="display: none;">
+      <span id="share-banner-message">🌐 Viewing Shared Flight Log (Read-Only)</span>
+      <button class="btn btn-secondary btn-xs" onclick="window.app.exitSharedDashboard()">✈️ Open My AirplaneMode</button>
+    </div>
     
     <!-- Top Application Header -->
     <header class="app-header">
@@ -65,13 +71,16 @@
         <button id="pwa-install-btn" class="btn btn-secondary btn-sm pwa-install-btn" title="Install AirplaneMode to Home Screen" onclick="window.app.openPwaInstallModal()">
           📲 Install
         </button>
-        <button class="btn btn-smart btn-sm" title="Smart Import from Email, PDF or Screenshot" onclick="window.app.openSmartIngestModal()">
+        <button class="btn btn-smart btn-sm hide-in-share-mode" title="Smart Import from Email, PDF or Screenshot" onclick="window.app.openSmartIngestModal()">
           ⚡ Smart Import
+        </button>
+        <button id="account-header-btn" class="btn btn-secondary btn-sm account-header-btn hide-in-share-mode" title="Cloud Sync & Share Dashboard" onclick="window.app.openAccountModal()">
+          👤 <span class="account-btn-label">Sign In</span>
         </button>
         <button id="theme-toggle-btn" class="theme-toggle-btn" title="Toggle Light/Dark Theme" onclick="window.app.toggleTheme()">
           ☀️
         </button>
-        <button class="btn btn-primary btn-sm" onclick="window.app.openAddFlightModal()">
+        <button class="btn btn-primary btn-sm hide-in-share-mode" onclick="window.app.openAddFlightModal()">
           ➕ Log Flight
         </button>
       </div>
@@ -91,7 +100,7 @@
       <button class="nav-tab-btn" data-tab="aircraft" id="tab-btn-aircraft">
         🛩️ Plane & Fleet Registry
       </button>
-      <button class="nav-tab-btn" data-tab="io" id="tab-btn-io">
+      <button class="nav-tab-btn hide-in-share-mode" data-tab="io" id="tab-btn-io">
         💾 Data & Backup
       </button>
     </nav>
@@ -197,7 +206,7 @@
           <button class="btn btn-secondary btn-sm" onclick="window.app.switchTab('analytics')">
             📊 View Stats
           </button>
-          <button class="btn btn-primary btn-sm" onclick="window.app.openAddFlightModal()">
+          <button class="btn btn-primary btn-sm hide-in-share-mode" onclick="window.app.openAddFlightModal()">
             ➕ Add Flight
           </button>
         </div>
@@ -398,6 +407,22 @@
         <div class="page-wrapper">
           
           <div class="io-layout">
+            <!-- Cloud Account, Cross-Device Sync & Public Sharing Card -->
+            <div class="io-box io-box-cloud">
+              <div class="io-header">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3>☁️ Cloud Sync &amp; Shareable Dashboard</h3>
+                    <p>Sync your flights automatically between phone and laptop, and share a read-only link with friends.</p>
+                  </div>
+                  <span class="smart-tag-pill">Free Spark Tier</span>
+                </div>
+              </div>
+              <div id="io-cloud-sync-summary" class="io-cloud-sync-summary">
+                <p class="text-muted text-sm">Checking cloud sync status...</p>
+              </div>
+            </div>
+
             <!-- Smart Ingestion Engine Box (Emails, PDFs, Screenshots) -->
             <div class="io-box io-box-featured">
               <div class="io-header">
@@ -807,6 +832,24 @@
       </div>
       <div class="modal-footer mt-3 flex justify-end">
         <button class="btn btn-secondary" onclick="window.app.closeModal('pwa-install-modal')">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================== -->
+  <!-- MODAL: Cloud Account, Cross-Device Sync & Shareable Dashboard              -->
+  <!-- ========================================================================== -->
+  <div class="modal-overlay" id="account-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">☁️</span>
+          <h3>Account, Sync &amp; Sharing</h3>
+        </div>
+        <button class="modal-close-btn" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body" id="account-modal-body">
+        <p class="text-muted text-sm">Loading account settings...</p>
       </div>
     </div>
   </div>

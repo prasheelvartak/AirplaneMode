@@ -4,7 +4,8 @@ import { calculateFlightStats } from './modules/stats.js';
 import { FlightLogManager } from './modules/flights.js';
 import { AircraftRegistryView } from './modules/aircraftView.js';
 import { SmartIngestEngine } from './modules/smartIngest.js';
-import { parseFlightradarCSV, exportToFlightradarCSV, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
+import { CloudSyncService, normalizeSlug } from './modules/cloudSync.js';
+import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
 import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from './data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from './data/aircraft.js';
 import { lookupFlightSchedule } from './data/flightSchedules.js';
@@ -17,12 +18,23 @@ class SkyLogApp {
     this.flightManager = new FlightLogManager('flights-table-body', 'flights-pagination', this.store);
     this.aircraftView = new AircraftRegistryView('aircraft-registry-container');
     this.smartIngest = new SmartIngestEngine(this.store, this);
+    this.cloudSync = new CloudSyncService(this.store);
     
     this.editingFlightId = null;
     this.deferredPwaPrompt = null;
     this.activeSmartFile = null;
     this.activeSmartModalFile = null;
+    this.isReadOnlyShareMode = false;
+    this.sharedDashboard = null;
+    this.authModalMode = 'signin';
     this.setupGlobalHandlers();
+  }
+
+  getActiveFlights() {
+    if (this.isReadOnlyShareMode && this.sharedDashboard) {
+      return this.sharedDashboard.flights || [];
+    }
+    return this.store.getFlights();
   }
 
   init() {
@@ -44,7 +56,7 @@ class SkyLogApp {
         try {
           const activeTheme = document.documentElement.getAttribute('data-theme') || currentTheme;
           this.map.init(activeTheme);
-          this.map.setFlights(this.store.getFlights());
+          this.map.setFlights(this.getActiveFlights());
         } catch (err) {
           console.error('Deferred map initialization failed:', err);
         }
@@ -52,19 +64,39 @@ class SkyLogApp {
     });
     
     // Subscribe to store updates
-    this.store.subscribe((flights, settings) => {
-      this.onDataUpdated(flights, settings);
+    this.store.subscribe((flights, updatedSettings) => {
+      if (!this.isReadOnlyShareMode) {
+        this.onDataUpdated(flights, updatedSettings);
+        this.cloudSync.scheduleSync(flights, updatedSettings);
+      }
     });
 
-    // Initial render
-    this.onDataUpdated(this.store.getFlights(), settings);
+    // Subscribe to cloud auth & sync state updates
+    this.cloudSync.subscribe((state) => {
+      this.onCloudStateChanged(state);
+    });
+
+    // Check if opened via a public ?share=<slug> link
+    const params = new URLSearchParams(window.location.search);
+    const shareSlug = params.get('share');
+
+    if (shareSlug) {
+      this.isReadOnlyShareMode = true;
+      this.cloudSync.setReadOnlyMode(true);
+      this.applyReadOnlyShareChrome(true, 'Loading shared dashboard...');
+    } else {
+      // Initial render with local data immediately
+      this.onDataUpdated(this.store.getFlights(), settings);
+    }
 
     // Setup DOM Event Listeners
     this.attachEventListeners();
     this.setupAirportAutocomplete('flight-from-input', 'flight-from-suggestions');
     this.setupAirportAutocomplete('flight-to-input', 'flight-to-suggestions');
-    this.setupFlightNumberAutofill();
     this.setupSmartIngestDropzones();
+
+    // Initialize Firebase Cloud Sync & handle share link loading asynchronously
+    this.initCloudAndShare(shareSlug);
 
     // Register Service Worker for PWA
     if ('serviceWorker' in navigator) {
@@ -84,6 +116,38 @@ class SkyLogApp {
       const nativeTrigger = document.getElementById('pwa-native-install-trigger');
       if (nativeTrigger) nativeTrigger.style.display = 'block';
     });
+  }
+
+  async initCloudAndShare(shareSlug) {
+    await this.cloudSync.init();
+
+    if (shareSlug) {
+      const result = await this.cloudSync.loadSharedDashboard(shareSlug);
+      if (result.error) {
+        this.sharedDashboard = { slug: shareSlug, displayName: 'Unavailable Dashboard', flights: [] };
+        this.applyReadOnlyShareChrome(true, `⚠️ ${result.error}`);
+        this.onDataUpdated([], this.store.getSettings());
+      } else {
+        this.sharedDashboard = result;
+        this.applyReadOnlyShareChrome(true, `🌐 Viewing ${result.displayName} (Read-Only)`);
+        this.onDataUpdated(result.flights, this.store.getSettings());
+        setTimeout(() => this.map.fitAll(), 250);
+      }
+    }
+  }
+
+  applyReadOnlyShareChrome(active, bannerMessage = '') {
+    document.body.classList.toggle('share-readonly-mode', Boolean(active));
+    this.flightManager.setReadOnly(Boolean(active));
+
+    const banner = document.getElementById('share-readonly-banner');
+    const msgEl = document.getElementById('share-banner-message');
+    if (banner) banner.style.display = active ? 'flex' : 'none';
+    if (msgEl && bannerMessage) msgEl.textContent = bannerMessage;
+  }
+
+  exitSharedDashboard() {
+    window.location.href = window.location.origin + window.location.pathname;
   }
 
   setupGlobalHandlers() {
@@ -176,7 +240,7 @@ class SkyLogApp {
     const clearBtn = document.getElementById('map-airline-clear-btn');
     const pillEl = document.getElementById('map-active-routes-pill');
     const mobilePillEl = document.getElementById('map-mobile-pill');
-    const allFlights = this.store.getFlights();
+    const allFlights = this.getActiveFlights();
 
     if (airlineVal === 'all') {
       if (clearBtn) clearBtn.style.display = 'none';
@@ -494,7 +558,7 @@ class SkyLogApp {
   // --- Modal & Detail Views ---
 
   showFlightDetail(flightId) {
-    const flight = this.store.getFlights().find(f => f.id === flightId);
+    const flight = this.getActiveFlights().find(f => f.id === flightId);
     if (!flight) return;
 
     const modal = document.getElementById('flight-detail-modal');
@@ -516,7 +580,7 @@ class SkyLogApp {
             </div>
           </div>
           <div class="pass-class-badge class-${flight.flightClass === 4 ? 'first' : flight.flightClass === 3 ? 'biz' : flight.flightClass === 2 ? 'prem' : 'eco'}">
-            ${flight.flightClassLabel}
+            ${flight.flightClassLabel || FLIGHT_CLASSES[flight.flightClass] || 'Economy'}
           </div>
         </div>
 
@@ -535,7 +599,7 @@ class SkyLogApp {
               <span class="plane-icon">✈</span>
               <span class="dot-end"></span>
             </div>
-            <div class="pass-dist-tag">${flight.distanceKm.toLocaleString()} km / ${flight.distanceMiles.toLocaleString()} mi</div>
+            <div class="pass-dist-tag">${(flight.distanceKm || 0).toLocaleString()} km / ${(flight.distanceMiles || 0).toLocaleString()} mi</div>
           </div>
 
           <div class="pass-route-station dest">
@@ -552,7 +616,7 @@ class SkyLogApp {
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Seat</span>
-            <span class="p-v highlight">${flight.seatNumber ? `${flight.seatNumber} (${flight.seatTypeLabel})` : 'Unassigned'}</span>
+            <span class="p-v highlight">${flight.seatNumber ? `${flight.seatNumber} (${flight.seatTypeLabel || SEAT_TYPES[flight.seatType] || ''})` : 'Unassigned'}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Aircraft</span>
@@ -564,7 +628,7 @@ class SkyLogApp {
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Purpose</span>
-            <span class="p-v">${flight.flightReasonLabel}</span>
+            <span class="p-v">${flight.flightReasonLabel || FLIGHT_REASONS[flight.flightReason] || 'Leisure'}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Status</span>
@@ -583,10 +647,12 @@ class SkyLogApp {
           <div class="pass-barcode">
             <span>||| | | |||| | ||| |||| | ||||| || | |||| ||| || | |||| ||</span>
           </div>
-          <div class="pass-actions">
-            <button class="btn btn-secondary btn-sm" onclick="window.app.openEditFlightModal('${flight.id}')">✏️ Edit Flight</button>
-            <button class="btn btn-danger btn-sm" onclick="window.app.confirmDeleteFlight('${flight.id}')">🗑️ Delete</button>
-          </div>
+          ${this.isReadOnlyShareMode ? '' : `
+            <div class="pass-actions">
+              <button class="btn btn-secondary btn-sm" onclick="window.app.openEditFlightModal('${flight.id}')">✏️ Edit Flight</button>
+              <button class="btn btn-danger btn-sm" onclick="window.app.confirmDeleteFlight('${flight.id}')">🗑️ Delete</button>
+            </div>
+          `}
         </div>
       </div>
     `;
@@ -605,7 +671,7 @@ class SkyLogApp {
       deliveryDate: "Unknown"
     };
 
-    const flightsOnTail = this.store.getFlights().filter(f => f.registration && f.registration.toUpperCase() === reg);
+    const flightsOnTail = this.getActiveFlights().filter(f => f.registration && f.registration.toUpperCase() === reg);
     const totalKm = flightsOnTail.reduce((sum, f) => sum + (f.distanceKm || 0), 0);
 
     const modal = document.getElementById('registration-modal');
@@ -1763,6 +1829,384 @@ class SkyLogApp {
       alert('✅ Gemini API Key saved locally in your browser!');
       const configEl = document.getElementById('smart-key-config');
       if (configEl) configEl.style.display = 'none';
+    }
+  }
+
+  // =========================================================================
+  // Cloud Accounts, Cross-Device Sync & Shareable Dashboard Handlers
+  // =========================================================================
+
+  escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  openAccountModal() {
+    const modal = document.getElementById('account-modal');
+    if (!modal) return;
+    this.renderAccountModal(this.cloudSync.getState());
+    modal.classList.add('active');
+  }
+
+  setAuthMode(mode) {
+    this.authModalMode = mode === 'signup' ? 'signup' : 'signin';
+    this.renderAccountModal(this.cloudSync.getState());
+  }
+
+  onCloudStateChanged(state) {
+    // 1. Update header account pill
+    const headerBtn = document.getElementById('account-header-btn');
+    if (headerBtn) {
+      if (state.user) {
+        const initials = (state.user.displayName || state.user.email || 'U').slice(0, 1).toUpperCase();
+        const statusDot = state.syncStatus === 'syncing'
+          ? 'sync-dot syncing'
+          : state.syncStatus === 'error'
+            ? 'sync-dot error'
+            : 'sync-dot synced';
+        const firstName = this.escapeHtml((state.user.displayName || 'Account').split(' ')[0]);
+        headerBtn.innerHTML = `
+          <span class="account-avatar-mini">${state.user.photoURL ? `<img src="${this.escapeHtml(state.user.photoURL)}" alt="" referrerpolicy="no-referrer">` : initials}</span>
+          <span class="account-btn-label">${firstName}</span>
+          <span class="${statusDot}" title="Cloud sync: ${state.syncStatus}"></span>
+        `;
+        headerBtn.classList.add('is-signed-in');
+      } else {
+        headerBtn.innerHTML = `👤 <span class="account-btn-label">Sign In</span>`;
+        headerBtn.classList.remove('is-signed-in');
+      }
+    }
+
+    // 2. Update Data & Backup Cloud Sync summary card
+    const ioStatusEl = document.getElementById('io-cloud-sync-summary');
+    if (ioStatusEl) {
+      if (!state.configured) {
+        ioStatusEl.innerHTML = `
+          <div class="cloud-status-row">
+            <span class="cloud-pill unconfigured">Local Only</span>
+            <p class="text-muted text-sm">Connect a free Firebase Spark project to sync across phone &amp; laptop and share read-only dashboard links.</p>
+          </div>
+          <button class="btn btn-secondary btn-sm mt-2" onclick="window.app.openAccountModal()">☁️ View Setup &amp; Sign In</button>
+        `;
+      } else if (state.user) {
+        const syncLabel = state.syncStatus === 'syncing'
+          ? 'Syncing...'
+          : state.syncStatus === 'error'
+            ? 'Sync Issue'
+            : 'Synced';
+        const shareBadge = state.shareConfig.enabled && state.shareConfig.slug
+          ? `<span class="cloud-pill shared">🔗 Public Link On</span>`
+          : `<span class="cloud-pill">🔒 Private</span>`;
+        ioStatusEl.innerHTML = `
+          <div class="cloud-status-row">
+            <span class="cloud-pill ${state.syncStatus}">${syncLabel}</span>
+            ${shareBadge}
+            <span class="text-sm text-muted">Signed in as <strong>${this.escapeHtml(state.user.email || state.user.displayName)}</strong></span>
+          </div>
+          <div class="flex gap-2 mt-2 flex-wrap">
+            <button class="btn btn-secondary btn-sm" onclick="window.app.openAccountModal()">⚙️ Account &amp; Share Settings</button>
+            <button class="btn btn-secondary btn-sm" onclick="window.app.triggerManualSync()">🔄 Sync Now</button>
+          </div>
+        `;
+      } else {
+        ioStatusEl.innerHTML = `
+          <div class="cloud-status-row">
+            <span class="cloud-pill">Not Signed In</span>
+            <p class="text-muted text-sm">Sign in with Google or email to back up your flights to the cloud and access them on any device.</p>
+          </div>
+          <button class="btn btn-primary btn-sm mt-2" onclick="window.app.openAccountModal()">👤 Sign In / Create Account</button>
+        `;
+      }
+    }
+
+    // 3. Re-render Account modal live if currently open
+    const modal = document.getElementById('account-modal');
+    if (modal && modal.classList.contains('active')) {
+      this.renderAccountModal(state);
+    }
+  }
+
+  renderAccountModal(state) {
+    const body = document.getElementById('account-modal-body');
+    if (!body) return;
+
+    // Case 1: Firebase not configured yet
+    if (!state.configured) {
+      body.innerHTML = `
+        <div class="cloud-setup-card">
+          <div class="cloud-setup-icon">☁️</div>
+          <h4>Cloud Sync &amp; Sharing (Free Firebase Spark Setup)</h4>
+          <p class="text-muted text-sm mt-2">
+            Your app is ready for <strong>Google Sign-In</strong>, <strong>Email/Password accounts</strong>,
+            automatic cross-device Firestore sync, and <strong>public read-only share links</strong> at $0/month.
+          </p>
+          <ol class="cloud-setup-steps mt-3">
+            <li>Create a free <strong>Firebase Spark</strong> project at <code>console.firebase.google.com</code> (no credit card needed).</li>
+            <li>Enable <strong>Authentication</strong> (Google + Email/Password) and add <code>${this.escapeHtml(window.location.hostname)}</code> to <em>Authorized domains</em>.</li>
+            <li>Create a <strong>Cloud Firestore</strong> database and paste the rules from <code>firestore.rules</code>.</li>
+            <li>Add your 6 <code>FIREBASE_*</code> values to <strong>Vercel → Settings → Environment Variables</strong> (or <code>js/config/firebaseConfig.js</code>) and redeploy.</li>
+          </ol>
+          <p class="text-muted text-xs mt-3">Full step-by-step instructions are in <code>FIREBASE_SETUP.md</code> in your repository.</p>
+        </div>
+      `;
+      return;
+    }
+
+    // Case 2: Signed In — Profile, Sync Status & Share Dashboard Controls
+    if (state.user) {
+      const initials = (state.user.displayName || state.user.email || 'U').slice(0, 1).toUpperCase();
+      const share = state.shareConfig;
+      const shareUrl = this.cloudSync.getShareUrl(share.slug);
+      const syncTime = state.lastSyncedAt
+        ? new Date(state.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : 'Just now';
+
+      const syncBadgeText = state.syncStatus === 'syncing'
+        ? '⏳ Syncing...'
+        : state.syncStatus === 'error'
+          ? '⚠️ Sync Error'
+          : `✅ Cloud Synced (${syncTime})`;
+
+      body.innerHTML = `
+        <div class="account-profile-card">
+          <div class="account-profile-left">
+            <div class="account-avatar-lg">
+              ${state.user.photoURL ? `<img src="${this.escapeHtml(state.user.photoURL)}" alt="" referrerpolicy="no-referrer">` : initials}
+            </div>
+            <div>
+              <div class="account-display-name">${this.escapeHtml(state.user.displayName)}</div>
+              <div class="account-email">${this.escapeHtml(state.user.email)}</div>
+              <div class="account-sync-line ${state.syncStatus}">${syncBadgeText}</div>
+            </div>
+          </div>
+          <div class="account-profile-actions">
+            <button class="btn btn-secondary btn-sm" onclick="window.app.triggerManualSync()">🔄 Sync Now</button>
+            <button class="btn btn-danger btn-sm" onclick="window.app.signOutAccount()">Sign Out</button>
+          </div>
+        </div>
+
+        ${state.lastError ? `<div class="auth-feedback error mt-3">${this.escapeHtml(state.lastError)}</div>` : ''}
+
+        <div class="share-settings-section mt-4">
+          <div class="share-section-header">
+            <div>
+              <h4>🔗 Shareable Read-Only Dashboard</h4>
+              <p class="text-muted text-xs">Let friends explore your route map, analytics, and fleet via a link. Visitors cannot edit or delete anything.</p>
+            </div>
+            <label class="toggle-switch" title="Enable or disable public share link">
+              <input type="checkbox" id="share-enabled-toggle" ${share.enabled ? 'checked' : ''} onchange="window.app.onShareToggleChanged(this.checked)">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div id="share-config-fields" class="share-config-fields mt-3 ${share.enabled ? '' : 'is-dimmed'}">
+            <div class="form-group">
+              <label for="share-display-name-input">Public Dashboard Title</label>
+              <input type="text" id="share-display-name-input" class="form-control" maxlength="60" value="${this.escapeHtml(share.displayName)}" placeholder="e.g. Prasheel's Flight Log">
+            </div>
+
+            <div class="form-group mt-2">
+              <label for="share-slug-input">Custom Share Link Name</label>
+              <div class="share-slug-row">
+                <span class="share-slug-prefix">${this.escapeHtml(window.location.origin)}/?share=</span>
+                <input type="text" id="share-slug-input" class="form-control" maxlength="32" value="${this.escapeHtml(share.slug)}" placeholder="my-flights" oninput="window.app.onShareSlugInput(this.value)">
+              </div>
+              <small id="share-url-preview" class="text-muted text-xs">${shareUrl ? this.escapeHtml(shareUrl) : 'Enter 3–32 lowercase letters, numbers, or hyphens'}</small>
+            </div>
+
+            <label class="share-checkbox-row mt-2">
+              <input type="checkbox" id="share-hide-notes-checkbox" ${share.hideNotes !== false ? 'checked' : ''}>
+              <span>Hide personal notes, seat numbers &amp; confirmation codes (PNRs) on the public link</span>
+            </label>
+          </div>
+
+          <div id="share-feedback" class="auth-feedback mt-3" style="display:none;"></div>
+
+          <div class="share-actions-row mt-3">
+            <button id="share-save-btn" class="btn btn-primary btn-sm" onclick="window.app.saveShareSettings()">💾 Save Share Settings</button>
+            ${share.enabled && shareUrl ? `
+              <button class="btn btn-secondary btn-sm" onclick="window.app.copyShareLink()">📋 Copy Share Link</button>
+              <a class="btn btn-secondary btn-sm" href="${this.escapeHtml(shareUrl)}" target="_blank" rel="noopener">↗️ Preview</a>
+            ` : ''}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // Case 3: Signed Out — Google Sign-In + Email/Password Form
+    const isSignUp = this.authModalMode === 'signup';
+    body.innerHTML = `
+      <div class="auth-card">
+        <p class="text-muted text-sm mb-3">
+          Sign in to sync your flights across your phone and laptop, and unlock shareable dashboard links. Your local flights will be preserved automatically.
+        </p>
+
+        <button class="btn btn-google w-full" onclick="window.app.signInWithGoogle()">
+          <span class="google-g-badge">G</span>
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="auth-divider"><span>or with email</span></div>
+
+        <div class="segmented-mode-ctrl mb-3">
+          <button type="button" class="segment-btn ${!isSignUp ? 'active' : ''}" onclick="window.app.setAuthMode('signin')">Sign In</button>
+          <button type="button" class="segment-btn ${isSignUp ? 'active' : ''}" onclick="window.app.setAuthMode('signup')">Create Account</button>
+        </div>
+
+        <form id="email-auth-form" onsubmit="window.app.handleEmailAuthSubmit(event)">
+          ${isSignUp ? `
+            <div class="form-group mb-2">
+              <label for="auth-name-input">Display Name</label>
+              <input type="text" id="auth-name-input" class="form-control" placeholder="e.g. Prasheel" maxlength="50" required>
+            </div>
+          ` : ''}
+
+          <div class="form-group mb-2">
+            <label for="auth-email-input">Email</label>
+            <input type="email" id="auth-email-input" class="form-control" placeholder="you@example.com" autocomplete="email" required>
+          </div>
+
+          <div class="form-group mb-2">
+            <label for="auth-password-input">Password</label>
+            <input type="password" id="auth-password-input" class="form-control" placeholder="${isSignUp ? 'At least 6 characters' : 'Your password'}" minlength="6" autocomplete="${isSignUp ? 'new-password' : 'current-password'}" required>
+          </div>
+
+          <div id="auth-feedback" class="auth-feedback mt-2" style="display:none;"></div>
+
+          <div class="flex items-center justify-between mt-3">
+            <button type="submit" id="auth-submit-btn" class="btn btn-primary">
+              ${isSignUp ? '✨ Create Account' : '🔐 Sign In'}
+            </button>
+            ${!isSignUp ? `
+              <button type="button" class="btn-link-subtle" onclick="window.app.handlePasswordReset()">Forgot password?</button>
+            ` : ''}
+          </div>
+        </form>
+      </div>
+    `;
+  }
+
+  _setFeedback(elId, message, type = 'error') {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.textContent = message;
+    el.className = `auth-feedback ${type} mt-2`;
+    el.style.display = message ? 'block' : 'none';
+  }
+
+  async signInWithGoogle() {
+    this._setFeedback('auth-feedback', 'Opening Google Sign-In...', 'info');
+    try {
+      await this.cloudSync.signInWithGoogle();
+    } catch (err) {
+      this._setFeedback('auth-feedback', err.message, 'error');
+    }
+  }
+
+  async handleEmailAuthSubmit(event) {
+    event.preventDefault();
+    const email = document.getElementById('auth-email-input')?.value || '';
+    const password = document.getElementById('auth-password-input')?.value || '';
+    const displayName = document.getElementById('auth-name-input')?.value || '';
+    const submitBtn = document.getElementById('auth-submit-btn');
+
+    if (submitBtn) submitBtn.disabled = true;
+    this._setFeedback('auth-feedback', this.authModalMode === 'signup' ? 'Creating account...' : 'Signing in...', 'info');
+
+    try {
+      if (this.authModalMode === 'signup') {
+        await this.cloudSync.signUpWithEmail(email, password, displayName);
+      } else {
+        await this.cloudSync.signInWithEmail(email, password);
+      }
+    } catch (err) {
+      this._setFeedback('auth-feedback', err.message, 'error');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  async handlePasswordReset() {
+    const email = document.getElementById('auth-email-input')?.value || '';
+    try {
+      await this.cloudSync.sendPasswordReset(email);
+      this._setFeedback('auth-feedback', `Password reset email sent to ${email}.`, 'success');
+    } catch (err) {
+      this._setFeedback('auth-feedback', err.message, 'error');
+    }
+  }
+
+  async signOutAccount() {
+    try {
+      await this.cloudSync.signOut();
+    } catch (err) {
+      alert(`Sign-out error: ${err.message}`);
+    }
+  }
+
+  async triggerManualSync() {
+    try {
+      await this.cloudSync.syncNow();
+    } catch (err) {
+      this._setFeedback('share-feedback', err.message, 'error');
+    }
+  }
+
+  onShareToggleChanged(enabled) {
+    const fields = document.getElementById('share-config-fields');
+    if (fields) fields.classList.toggle('is-dimmed', !enabled);
+  }
+
+  onShareSlugInput(rawVal) {
+    const clean = normalizeSlug(rawVal);
+    const preview = document.getElementById('share-url-preview');
+    if (preview) {
+      preview.textContent = clean
+        ? this.cloudSync.getShareUrl(clean)
+        : 'Enter 3–32 lowercase letters, numbers, or hyphens';
+    }
+  }
+
+  async saveShareSettings() {
+    const enabled = Boolean(document.getElementById('share-enabled-toggle')?.checked);
+    const slug = document.getElementById('share-slug-input')?.value || '';
+    const displayName = document.getElementById('share-display-name-input')?.value || '';
+    const hideNotes = Boolean(document.getElementById('share-hide-notes-checkbox')?.checked);
+    const saveBtn = document.getElementById('share-save-btn');
+
+    if (saveBtn) saveBtn.disabled = true;
+    this._setFeedback('share-feedback', 'Saving share settings...', 'info');
+
+    try {
+      const saved = await this.cloudSync.updateShareSettings({ enabled, slug, displayName, hideNotes });
+      this.renderAccountModal(this.cloudSync.getState());
+      this._setFeedback(
+        'share-feedback',
+        saved.enabled
+          ? `✅ Public dashboard is live at ${this.cloudSync.getShareUrl(saved.slug)}`
+          : '🔒 Public sharing turned off. Your dashboard is private.',
+        'success'
+      );
+    } catch (err) {
+      this._setFeedback('share-feedback', err.message, 'error');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  async copyShareLink() {
+    const url = this.cloudSync.getShareUrl();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      this._setFeedback('share-feedback', '📋 Share link copied to clipboard!', 'success');
+    } catch (err) {
+      window.prompt('Copy your shareable dashboard link:', url);
     }
   }
 }

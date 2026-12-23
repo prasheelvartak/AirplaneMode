@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Private user profiles, flight logs, and settings:
+    // Strictly readable and writable only by the signed-in owner.
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Public read-only shared dashboards (accessed via /?share=<slug>):
+    // - Anyone with the exact link can read a single shared doc (`allow get`).
+    // - Collection listing/enumeration is disabled (`allow list: if false`).
+    // - Only the authenticated owner can create, update, or delete their slug.
+    match /shares/{slug} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if request.auth != null
+                    && request.resource.data.ownerUid == request.auth.uid
+                    && slug.matches('^[a-z0-9][a-z0-9-]{2,31}$');
+
+      allow update: if request.auth != null
+                    && resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.ownerUid == request.auth.uid;
+
+      allow delete: if request.auth != null
+                    && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}
