@@ -20,7 +20,7 @@
 - **✈️ Intelligent Flight Number Autofill Engine**: Type any standard flight number (e.g., `AA50`, `BA139`, `6E2113`, `VS354`, `FR2537`, `EY019`, `DL1610`) to automatically populate Origin, Destination, Departure/Arrival times, Airline, Aircraft model, and Great Circle distance. Also recalls routes from your past flight logs!
 - **🛩️ Plane & Fleet History Registry**: Look up individual tail registrations (e.g., `N722AN`, `VT-TQN`, `G-LCAA`, `N845MD`, `G-YMMJ`) to view serial numbers (MSN), estimated age, cabin layouts, and your flight history on that exact airframe.
 - **📥 Universal myflightradar24 CSV Importer/Exporter**: Drag-and-drop CSV import with overwrite or merge modes, one-click CSV export, and full JSON backups.
-- **☀️ Daylight / Cockpit Obsidian Themes**: Dynamic map basemap switching (CartoDB Dark Matter ⇄ CartoDB Positron Daylight) with high-contrast badge rendering.
+- **☀️ Daylight / Cockpit Obsidian Themes**: Dynamic map basemap switching (Esri World Dark Gray Canvas ⇄ Esri World Light Gray Canvas, with OpenStreetMap fallback) with high-contrast badge rendering.
 - **🔒 100% Privacy & Local-First**: Zero backend tracking. All flights and memories stay securely in your browser (`localStorage`).
 
 ---

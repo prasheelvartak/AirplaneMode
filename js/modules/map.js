@@ -10,6 +10,7 @@ export class FlightMap {
     this.containerId = containerId;
     this.map = null;
     this.tileLayer = null;
+    this.labelLayer = null;
     this.routeLayerGroup = null;
     this.airportLayerGroup = null;
     this.currentTheme = 'dark';
@@ -65,22 +66,11 @@ export class FlightMap {
       attributionControl: false
     });
 
-    this.tileErrorCount = 0;
-    this.tileLayer = L.tileLayer(this.getTileUrl(this.currentBasemap), {
-      subdomains: 'abcd',
-      maxZoom: 19,
-      noWrap: true,
-      bounds: [[-85, -180], [85, 180]]
-    }).addTo(this.map);
+    // Subtle attribution control (respects Esri & OpenStreetMap license terms)
+    L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(this.map);
 
-    // Automatic fallback to OpenStreetMap if CartoDB tiles fail repeatedly
-    this.tileLayer.on('tileerror', () => {
-      this.tileErrorCount++;
-      if (this.tileErrorCount === 4 && this.currentBasemap !== 'osm') {
-        console.warn('Primary basemap tiles failed; falling back to OpenStreetMap tiles.');
-        this.setBasemap('osm');
-      }
-    });
+    // Mount primary basemap (Esri World Dark/Light Gray Canvas with automatic OSM fallback)
+    this.mountBasemapLayers(this.currentBasemap);
 
     // Zoom control at bottom right
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
@@ -97,31 +87,96 @@ export class FlightMap {
     });
   }
 
-  getTileUrl(basemap) {
+  getBasemapConfig(basemap) {
     switch (basemap) {
       case 'light':
-        return 'https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png';
+        return {
+          baseUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+          labelUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+          maxZoom: 16,
+          attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
+        };
       case 'osm':
-        return 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+        return {
+          baseUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          labelUrl: null,
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+        };
       case 'dark':
       default:
-        return 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png';
+        return {
+          baseUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+          labelUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+          maxZoom: 16,
+          attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, FAO, NOAA, USGS'
+        };
+    }
+  }
+
+  mountBasemapLayers(basemap) {
+    if (!this.map) return;
+
+    if (this.tileLayer) {
+      this.map.removeLayer(this.tileLayer);
+      this.tileLayer = null;
+    }
+    if (this.labelLayer) {
+      this.map.removeLayer(this.labelLayer);
+      this.labelLayer = null;
+    }
+
+    const cfg = this.getBasemapConfig(basemap);
+    const tileBounds = [[-85, -180], [85, 180]];
+
+    this.tileErrorCount = 0;
+    this.tileLayer = L.tileLayer(cfg.baseUrl, {
+      maxZoom: cfg.maxZoom,
+      noWrap: true,
+      bounds: tileBounds,
+      attribution: cfg.attribution
+    }).addTo(this.map);
+
+    // Automatic fallback to OpenStreetMap if Esri tiles fail repeatedly
+    this.tileLayer.on('tileerror', () => {
+      this.tileErrorCount++;
+      if (this.tileErrorCount === 4 && this.currentBasemap !== 'osm') {
+        console.warn('Primary basemap tiles failed; falling back to OpenStreetMap tiles.');
+        this.setBasemap('osm');
+      }
+    });
+
+    // Optional reference label overlay for Esri Dark/Light Gray Canvas
+    if (cfg.labelUrl) {
+      this.labelLayer = L.tileLayer(cfg.labelUrl, {
+        maxZoom: cfg.maxZoom,
+        noWrap: true,
+        bounds: tileBounds,
+        opacity: 0.85,
+        pane: 'tilePane'
+      }).addTo(this.map);
+    }
+
+    // Apply dark CSS tile filter only when rendering OSM fallback in dark theme
+    const container = this.map.getContainer();
+    if (container) {
+      container.classList.toggle('osm-dark-tiles', basemap === 'osm' && this.currentTheme === 'dark');
     }
   }
 
   setTheme(theme) {
     this.currentTheme = theme;
     this.currentBasemap = theme === 'light' ? 'light' : 'dark';
-    if (!this.map || !this.tileLayer) return;
+    if (!this.map) return;
 
-    this.tileLayer.setUrl(this.getTileUrl(this.currentBasemap));
+    this.mountBasemapLayers(this.currentBasemap);
     this.render();
   }
 
   setBasemap(basemap) {
     this.currentBasemap = basemap;
-    if (!this.map || !this.tileLayer) return;
-    this.tileLayer.setUrl(this.getTileUrl(basemap));
+    if (!this.map) return;
+    this.mountBasemapLayers(basemap);
   }
 
   setRouteColorMode(mode) {
@@ -283,7 +338,7 @@ export class FlightMap {
             </div>
             <div class="popup-stat">
               <span class="stat-lbl">Distance</span>
-              <span class="stat-val">${r.distanceKm.toLocaleString()} km (${r.distanceMiles.toLocaleString()} mi)</span>
+              <span class="stat-val">${(r.distanceKm || 0).toLocaleString()} km (${(r.distanceMiles || 0).toLocaleString()} mi)</span>
             </div>
           </div>
           <div class="map-popup-flights">

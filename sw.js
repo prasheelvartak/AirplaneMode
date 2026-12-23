@@ -1,5 +1,5 @@
-// AirplaneMode Service Worker v2.0
-const CACHE_NAME = 'airplanemode-v2';
+// AirplaneMode Service Worker v3.0
+const CACHE_NAME = 'airplanemode-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
