@@ -439,6 +439,34 @@ html, body {
   background: #d4dadc !important;
 }
 
+/* Dark-mode styling when OpenStreetMap fallback tiles are active */
+.osm-dark-tiles .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%) saturate(75%);
+}
+
+/* Subtle map attribution pill */
+.leaflet-control-attribution {
+  background: rgba(11, 17, 32, 0.65) !important;
+  color: rgba(148, 163, 184, 0.85) !important;
+  font-size: 0.65rem !important;
+  padding: 2px 7px !important;
+  border-radius: 4px;
+  backdrop-filter: blur(6px);
+}
+
+.leaflet-control-attribution a {
+  color: rgba(56, 189, 248, 0.85) !important;
+}
+
+[data-theme="light"] .leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.78) !important;
+  color: #475569 !important;
+}
+
+[data-theme="light"] .leaflet-control-attribution a {
+  color: #0284c7 !important;
+}
+
 .map-offline-fallback {
   width: 100%;
   height: 100%;
