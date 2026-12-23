@@ -25,6 +25,12 @@ export class FlightLogManager {
     
     this.currentPage = 1;
     this.pageSize = 20;
+    this.readOnly = false;
+  }
+
+  setReadOnly(flag) {
+    this.readOnly = Boolean(flag);
+    this.render();
   }
 
   setFlights(flights) {
@@ -253,15 +259,15 @@ export class FlightLogManager {
                   ${f.registration ? `<span class="tail-chip">${f.registration}</span>` : ''}
                 </td>
                 <td class="cell-dist">
-                  <span class="dist-val">${f.distanceKm.toLocaleString()} km</span>
+                  <span class="dist-val">${(f.distanceKm || 0).toLocaleString()} km</span>
                 </td>
                 <td class="cell-dur">
                   <span class="dur-val">${f.durationRaw || formatMinutes(f.durationMinutes)}</span>
                 </td>
                 <td class="cell-class">
                   <div class="seat-class-stack">
-                    <span class="badge-class ${classBadgeClass}">${f.flightClassLabel}</span>
-                    ${f.seatNumber ? `<span class="badge-seat">${f.seatNumber} (${f.seatTypeLabel})</span>` : ''}
+                    <span class="badge-class ${classBadgeClass}">${f.flightClassLabel || FLIGHT_CLASSES[f.flightClass] || 'Economy'}</span>
+                    ${f.seatNumber ? `<span class="badge-seat">${f.seatNumber} (${f.seatTypeLabel || SEAT_TYPES[f.seatType] || ''})</span>` : ''}
                   </div>
                 </td>
                 <td class="cell-notes">
@@ -269,8 +275,10 @@ export class FlightLogManager {
                 </td>
                 <td class="cell-actions text-right" onclick="event.stopPropagation()">
                   <button class="btn-icon" title="View Boarding Pass" onclick="window.app.showFlightDetail('${f.id}')">🎫</button>
-                  <button class="btn-icon" title="Edit Flight" onclick="window.app.openEditFlightModal('${f.id}')">✏️</button>
-                  <button class="btn-icon btn-danger-icon" title="Delete Flight" onclick="window.app.confirmDeleteFlight('${f.id}')">🗑️</button>
+                  ${this.readOnly ? '' : `
+                    <button class="btn-icon" title="Edit Flight" onclick="window.app.openEditFlightModal('${f.id}')">✏️</button>
+                    <button class="btn-icon btn-danger-icon" title="Delete Flight" onclick="window.app.confirmDeleteFlight('${f.id}')">🗑️</button>
+                  `}
                 </td>
               </tr>
             `;
