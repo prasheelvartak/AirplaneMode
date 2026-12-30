@@ -32,6 +32,18 @@
       <span id="share-banner-message">🌐 Viewing Shared Flight Log (Read-Only)</span>
       <button class="btn btn-secondary btn-xs" onclick="window.app.exitSharedDashboard()">✈️ Open My AirplaneMode</button>
     </div>
+
+    <!-- Dismissible Cloud Sync Crumb (shown when signed out & not skipped) -->
+    <div id="cloud-sync-crumb" class="cloud-sync-crumb hide-in-share-mode" style="display: none;">
+      <div class="cloud-crumb-left">
+        <span class="cloud-crumb-icon">☁️</span>
+        <span>Sign in to sync your flights to the cloud &amp; share a link</span>
+      </div>
+      <div class="cloud-crumb-actions">
+        <button class="btn btn-primary btn-xs" onclick="window.app.openAccountModal()">Sign In</button>
+        <button class="cloud-crumb-skip" onclick="window.app.dismissCloudSyncCrumb()" aria-label="Skip sign in">Skip</button>
+      </div>
+    </div>
     
     <!-- Top Application Header -->
     <header class="app-header">

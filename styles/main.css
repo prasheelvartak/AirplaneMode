@@ -3566,6 +3566,71 @@ html, body {
   color: #0f172a;
 }
 
+.cloud-sync-crumb {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 18px;
+  background: rgba(14, 165, 233, 0.12);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+  color: var(--text-main);
+  font-size: 0.8rem;
+}
+
+.cloud-crumb-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cloud-crumb-icon {
+  flex-shrink: 0;
+}
+
+.cloud-crumb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cloud-crumb-skip {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.cloud-crumb-skip:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] .cloud-sync-crumb {
+  background: #f0f9ff;
+  border-bottom-color: #bae6fd;
+  color: #0f172a;
+}
+
+[data-theme="light"] .cloud-crumb-skip:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+@media (max-width: 768px) {
+  .cloud-sync-crumb {
+    padding: 6px 12px;
+    font-size: 0.74rem;
+    gap: 8px;
+  }
+}
+
 .account-header-btn {
   display: inline-flex;
   align-items: center;
