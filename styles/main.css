@@ -3371,10 +3371,11 @@ html, body {
 
 .smart-mode-tabs {
   display: flex;
+  flex-wrap: wrap;
   background: rgba(0, 0, 0, 0.3);
-  padding: 3px;
+  padding: 4px;
   border-radius: 10px;
-  gap: 3px;
+  gap: 4px;
 }
 
 [data-theme="light"] .smart-mode-tabs {
@@ -3383,7 +3384,7 @@ html, body {
 }
 
 .smart-tab-btn {
-  flex: 1;
+  flex: 1 1 auto;
   padding: 6px 10px;
   border: none;
   background: transparent;
@@ -3396,6 +3397,14 @@ html, body {
   transition: all 0.2s ease;
   white-space: nowrap;
   text-align: center;
+}
+
+@media (max-width: 560px) {
+  .smart-tab-btn {
+    flex: 1 1 calc(50% - 4px);
+    font-size: 0.73rem;
+    padding: 7px 6px;
+  }
 }
 
 .smart-tab-btn:hover {
@@ -4038,4 +4047,178 @@ html, body {
     align-items: stretch;
   }
 }
+
+/* ==========================================================================
+   Live Boarding Pass Barcode Scanner (PDF417 / Aztec / QR)
+   ========================================================================== */
+
+.barcode-scanner-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.barcode-viewport-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  max-height: 280px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #060911;
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.barcode-viewport-wrap.scan-flash {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.35);
+}
+
+.barcode-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+
+.barcode-viewport-wrap.scanning .barcode-video {
+  display: block;
+}
+
+.barcode-viewport-wrap.scanning .barcode-placeholder {
+  display: none;
+}
+
+.barcode-placeholder {
+  text-align: center;
+  padding: 20px 16px;
+  max-width: 380px;
+}
+
+.barcode-placeholder-icon {
+  font-size: 2.1rem;
+  margin-bottom: 6px;
+}
+
+.barcode-placeholder h4 {
+  font-size: 0.95rem;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+
+.barcode-placeholder p {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+[data-theme="light"] .barcode-viewport-wrap {
+  background: #f1f5f9;
+}
+
+.barcode-reticle {
+  display: none;
+  position: absolute;
+  inset: 14% 10%;
+  pointer-events: none;
+}
+
+.barcode-viewport-wrap.scanning .barcode-reticle {
+  display: block;
+}
+
+.reticle-corner {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-color: #38bdf8;
+  border-style: solid;
+}
+
+.reticle-corner.tl { top: 0; left: 0; border-width: 3px 0 0 3px; border-top-left-radius: 6px; }
+.reticle-corner.tr { top: 0; right: 0; border-width: 3px 3px 0 0; border-top-right-radius: 6px; }
+.reticle-corner.bl { bottom: 0; left: 0; border-width: 0 0 3px 3px; border-bottom-left-radius: 6px; }
+.reticle-corner.br { bottom: 0; right: 0; border-width: 0 3px 3px 0; border-bottom-right-radius: 6px; }
+
+.barcode-laser-line {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.9);
+  animation: barcodeLaserSweep 2s ease-in-out infinite;
+}
+
+@keyframes barcodeLaserSweep {
+  0%, 100% { top: 12%; }
+  50% { top: 88%; }
+}
+
+.barcode-status-bar {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.barcode-status-bar.success {
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.barcode-status-bar.error {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+[data-theme="light"] .barcode-status-bar {
+  background: #f8fafc;
+}
+
+[data-theme="light"] .barcode-status-bar.success { color: #15803d; }
+[data-theme="light"] .barcode-status-bar.error { color: #b91c1c; }
+
+.barcode-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.barcode-decoded-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.barcode-year-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="light"] .barcode-decoded-pill { color: #15803d; }
+[data-theme="light"] .barcode-year-hint { color: #b45309; }
+
 

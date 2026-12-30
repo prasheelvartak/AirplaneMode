@@ -1,5 +1,5 @@
-// AirplaneMode Service Worker v6.0
-const CACHE_NAME = 'airplanemode-v6';
+// AirplaneMode Service Worker v7.0
+const CACHE_NAME = 'airplanemode-v7';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -7,6 +7,7 @@ const ASSETS_TO_CACHE = [
   '/js/app.js',
   '/js/config/firebaseConfig.js',
   '/js/modules/sanitize.js',
+  '/js/modules/bcbp.js',
   '/js/modules/cloudSync.js',
   '/js/modules/map.js',
   '/js/modules/flights.js',
@@ -55,7 +56,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then(response => {
         if (response && response.status === 200 && response.type === 'basic') {
           const cacheCopy = response.clone();
