@@ -3,6 +3,7 @@
  */
 import { AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode } from '../data/aircraft.js';
 import { AIRPORTS } from '../data/airports.js';
+import { escapeHtml, escapeJsAttr } from './sanitize.js';
 
 export class AircraftRegistryView {
   constructor(containerId) {
@@ -84,7 +85,7 @@ export class AircraftRegistryView {
             <div class="empty-icon">🛩️</div>
             <h3>No Aircraft Logged Yet</h3>
             <p>Log a flight or import your flight history to see your fleet breakdown and individual airframe registrations.</p>
-            <button class="btn btn-primary mt-3" onclick="window.app.openAddFlightModal()">➕ Log First Flight</button>
+            <button class="btn btn-primary mt-3 hide-in-share-mode" onclick="window.app.openAddFlightModal()">➕ Log First Flight</button>
           </div>
         </div>
       `;
@@ -118,21 +119,21 @@ export class AircraftRegistryView {
           </div>
           <div class="registrations-grid">
             ${sortedRegs.map(r => `
-              <div class="reg-card" onclick="window.app.showRegistrationDetail('${r.registration}')">
+              <div class="reg-card" onclick="window.app.showRegistrationDetail('${escapeJsAttr(r.registration)}')">
                 <div class="reg-card-header">
-                  <span class="reg-tail-badge">${r.registration}</span>
+                  <span class="reg-tail-badge">${escapeHtml(r.registration)}</span>
                   <span class="reg-count-tag">${r.flightCount} Flight${r.flightCount > 1 ? 's' : ''}</span>
                 </div>
-                <div class="reg-aircraft-name">${r.meta.model}</div>
-                <div class="reg-airline-name">${r.meta.airline}</div>
+                <div class="reg-aircraft-name">${escapeHtml(r.meta.model)}</div>
+                <div class="reg-airline-name">${escapeHtml(r.meta.airline)}</div>
                 <div class="reg-meta-row">
                   <div class="meta-item">
                     <span class="m-lbl">Age</span>
-                    <span class="m-val">${r.meta.ageYears !== "N/A" ? `${r.meta.ageYears} yrs` : "—"}</span>
+                    <span class="m-val">${r.meta.ageYears !== "N/A" ? `${escapeHtml(r.meta.ageYears)} yrs` : "—"}</span>
                   </div>
                   <div class="meta-item">
                     <span class="m-lbl">MSN</span>
-                    <span class="m-val">${r.meta.msn || "—"}</span>
+                    <span class="m-val">${escapeHtml(r.meta.msn || "—")}</span>
                   </div>
                   <div class="meta-item">
                     <span class="m-lbl">Total Dist</span>
@@ -140,7 +141,7 @@ export class AircraftRegistryView {
                   </div>
                 </div>
                 <div class="reg-routes-preview">
-                  ${r.flights.map(f => `<span class="route-pill">${f.fromCode}→${f.toCode}</span>`).slice(0, 3).join('')}
+                  ${r.flights.map(f => `<span class="route-pill">${escapeHtml(f.fromCode)}→${escapeHtml(f.toCode)}</span>`).slice(0, 3).join('')}
                 </div>
               </div>
             `).join('')}
@@ -157,20 +158,20 @@ export class AircraftRegistryView {
             ${sortedTypes.map(t => `
               <div class="model-card">
                 <div class="model-card-top">
-                  <div class="model-category-tag">${t.info.category || "Commercial Jet"}</div>
+                  <div class="model-category-tag">${escapeHtml(t.info.category || "Commercial Jet")}</div>
                   <span class="model-count-tag">${t.flightCount} Flights (${((t.flightCount / this.flights.length) * 100).toFixed(1)}%)</span>
                 </div>
-                <h4 class="model-title">${t.info.name}</h4>
-                <div class="model-code-chip">${t.code}</div>
+                <h4 class="model-title">${escapeHtml(t.info.name)}</h4>
+                <div class="model-code-chip">${escapeHtml(t.code)}</div>
                 
                 <div class="model-specs-grid">
                   <div class="spec-cell">
                     <span class="spec-k">Manufacturer</span>
-                    <span class="spec-v">${t.info.manufacturer}</span>
+                    <span class="spec-v">${escapeHtml(t.info.manufacturer)}</span>
                   </div>
                   <div class="spec-cell">
                     <span class="spec-k">Engines</span>
-                    <span class="spec-v">${t.info.engines}</span>
+                    <span class="spec-v">${escapeHtml(t.info.engines)}</span>
                   </div>
                   <div class="spec-cell">
                     <span class="spec-k">Max Range</span>
@@ -178,13 +179,13 @@ export class AircraftRegistryView {
                   </div>
                   <div class="spec-cell">
                     <span class="spec-k">Typical Seats</span>
-                    <span class="spec-v">${t.info.typicalSeats || "N/A"}</span>
+                    <span class="spec-v">${escapeHtml(t.info.typicalSeats || "N/A")}</span>
                   </div>
                 </div>
 
                 <div class="model-airlines-used">
                   <span class="used-lbl">Airlines:</span>
-                  <span class="used-val">${Array.from(t.airlines).join(', ') || "N/A"}</span>
+                  <span class="used-val">${escapeHtml(Array.from(t.airlines).join(', ') || "N/A")}</span>
                 </div>
               </div>
             `).join('')}

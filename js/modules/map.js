@@ -4,6 +4,7 @@
  */
 import { AIRPORTS, getAirport, getGreatCircleArc } from '../data/airports.js';
 import { AIRLINES } from '../data/aircraft.js';
+import { escapeHtml } from './sanitize.js';
 
 export class FlightMap {
   constructor(containerId) {
@@ -329,7 +330,7 @@ export class FlightMap {
       const popupHtml = `
         <div class="map-popup-card">
           <div class="map-popup-header">
-            <span class="route-badge">${r.fromAirport.city} (${r.fromCode}) ➔ ${r.toAirport.city} (${r.toCode})</span>
+            <span class="route-badge">${escapeHtml(r.fromAirport.city)} (${escapeHtml(r.fromCode)}) ➔ ${escapeHtml(r.toAirport.city)} (${escapeHtml(r.toCode)})</span>
           </div>
           <div class="map-popup-stats">
             <div class="popup-stat">
@@ -346,10 +347,10 @@ export class FlightMap {
             <div class="popup-flight-list">
               ${r.flights.slice(0, 4).map(f => `
                 <div class="popup-flight-row">
-                  <span class="flight-date">${f.date}</span>
-                  <span class="flight-no">${f.flightNumber}</span>
-                  <span class="flight-carrier">${f.airlineCode || f.airlineRaw}</span>
-                  <span class="flight-dur">${f.durationRaw}</span>
+                  <span class="flight-date">${escapeHtml(f.date)}</span>
+                  <span class="flight-no">${escapeHtml(f.flightNumber)}</span>
+                  <span class="flight-carrier">${escapeHtml(f.airlineCode || f.airlineRaw)}</span>
+                  <span class="flight-dur">${escapeHtml(f.durationRaw)}</span>
                 </div>
               `).join('')}
               ${r.flights.length > 4 ? `<div class="popup-more">+ ${r.flights.length - 4} more flights</div>` : ''}
@@ -412,17 +413,19 @@ export class FlightMap {
           ? '<span class="role-badge transit">🔄 Transit & Hub</span>'
           : '<span class="role-badge dest">📍 Destination</span>';
 
+      const safeCode = escapeHtml(code);
+      const safeCity = escapeHtml(ap.city);
       const airportPopup = `
         <div class="map-popup-card airport-card">
           <div class="map-popup-header">
             <div class="flex justify-between items-center">
-              <span class="airport-code-badge">${code}</span>
+              <span class="airport-code-badge">${safeCode}</span>
               ${roleBadge}
             </div>
             <div class="airport-titles mt-1">
-              <strong>${ap.city}</strong>
-              <small>${ap.name}</small>
-              <span class="country-tag">${ap.country}</span>
+              <strong>${safeCity}</strong>
+              <small>${escapeHtml(ap.name)}</small>
+              <span class="country-tag">${escapeHtml(ap.country)}</span>
             </div>
           </div>
           <div class="map-popup-stats">
@@ -448,9 +451,9 @@ export class FlightMap {
       // Disambiguated Hover tooltip: Shows both Departures and Arrivals clearly!
       let tooltipContent = '';
       if (this.airportMetricMode === 'departures') {
-        tooltipContent = `<strong>${code}</strong> - ${ap.city} • <strong>${stat.deps} Departures</strong>`;
+        tooltipContent = `<strong>${safeCode}</strong> - ${safeCity} • <strong>${stat.deps} Departures</strong>`;
       } else {
-        tooltipContent = `<strong>${code}</strong> (${ap.city}): <strong>${stat.deps} Dep</strong> • <strong>${stat.arrs} Arr</strong> (${stat.total} total visits)`;
+        tooltipContent = `<strong>${safeCode}</strong> (${safeCity}): <strong>${stat.deps} Dep</strong> • <strong>${stat.arrs} Arr</strong> (${stat.total} total visits)`;
       }
 
       marker.bindTooltip(tooltipContent, {

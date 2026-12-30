@@ -6,7 +6,20 @@
  */
 
 export default function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.headers?.origin || '';
+  if (origin) {
+    const allowed = new Set([
+      'https://airmode.vercel.app',
+      ...(process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
+    ]);
+    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    const isVercelPreview = Boolean(process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`);
+    if (!allowed.has(origin) && !isLocal && !isVercelPreview) {
+      return res.status(403).json({ error: 'Origin not allowed' });
+    }
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
 

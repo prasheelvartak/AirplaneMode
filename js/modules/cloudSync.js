@@ -345,6 +345,7 @@ export class CloudSyncService {
         hideNotes: true
       };
       await this._pushUserDoc(localFlights, localSettings);
+      this._notifyNewCloudUser().catch(() => {});
       return;
     }
 
@@ -690,6 +691,28 @@ export class CloudSyncService {
       this._unsubscribeDoc = null;
     }
     await this._sdk.signOut(this._auth);
+  }
+
+  async getIdToken() {
+    if (!this._auth?.currentUser) return null;
+    try {
+      return await this._auth.currentUser.getIdToken();
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async _notifyNewCloudUser() {
+    const token = await this.getIdToken();
+    if (!token) return;
+    await fetch('/api/notify-usage', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ event: 'new_user' })
+    });
   }
 
   getShareUrl(slug = this.shareConfig.slug) {

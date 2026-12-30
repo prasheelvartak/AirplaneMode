@@ -1,0 +1,7 @@
+# Exclude internal scripts, docs, and rules from public Vercel static deployment
+scripts/
+firestore.rules
+FIREBASE_SETUP.md
+README.md
+.git/
+.gitignore

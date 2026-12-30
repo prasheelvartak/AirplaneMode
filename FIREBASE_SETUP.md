@@ -44,3 +44,25 @@ Trigger a redeploy in Vercel so `/api/firebase-config` picks up the new environm
 - Click **👤 Sign In** in the header to sign in with Google or Email/Password.
 - Your existing local flights automatically migrate to your cloud account on first sign-in.
 - Open the account menu again to toggle **Shareable Read-Only Dashboard** ON, customize your link (`https://airmode.vercel.app/?share=your-name`), and copy it to share with friends!
+
+---
+
+## 🔔 Optional: Get Notified About New Users, Growth & Bot Spikes ($0)
+
+Add an optional `ALERT_WEBHOOK_URL` environment variable in **Vercel → Settings → Environment Variables** to get instant alerts whenever a **new user signs up**, **multiple active users hit AI extraction milestones (2, 5, 10, 25...)**, or a **bot hits the rate limit (`429`)**:
+
+- **Phone Push (Free, 30 seconds, no account)**: Install the free **ntfy** app on iOS/Android, subscribe to a secret random topic name (e.g. `airmode-alerts-9f8a2c`), and set:
+  `ALERT_WEBHOOK_URL=https://ntfy.sh/airmode-alerts-9f8a2c`
+- **Discord or Slack**: Paste any Discord or Slack Incoming Webhook URL into `ALERT_WEBHOOK_URL`.
+
+### Built-in Gemini API Quota & Bot Controls (Vercel Env Vars)
+`GEMINI_API_KEY` never leaves the Vercel server. `/api/extract` requires a verified Firebase Auth token, blocks foreign origins, enforces MIME/size caps (~6 MB), and applies rate limits (configurable via env vars):
+
+| Environment Variable | Default | Purpose |
+|---|---|---|
+| `EXTRACT_MAX_USER_10M` | `6` | Max AI extractions per signed-in user per 10 minutes |
+| `EXTRACT_MAX_USER_DAY` | `20` | Max AI extractions per signed-in user per 24 hours |
+| `EXTRACT_MAX_IP_10M` | `12` | Max requests per IP per 10 minutes (blocks bot floods) |
+| `ALLOWED_ORIGINS` | `https://airmode.vercel.app` | Comma-separated extra origins if you add a custom domain |
+| `ALERT_WEBHOOK_URL` | *(optional)* | `ntfy.sh`, Discord, or Slack URL for signup & spike alerts |
+

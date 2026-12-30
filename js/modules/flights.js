@@ -4,6 +4,7 @@
 import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from '../data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from '../data/aircraft.js';
 import { SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS, formatMinutes, formatMinutesHuman } from './parser.js';
+import { escapeHtml, escapeJsAttr, sanitizeColor } from './sanitize.js';
 
 export class FlightLogManager {
   constructor(tableContainerId, paginationContainerId, store) {
@@ -225,59 +226,60 @@ export class FlightLogManager {
             const isFuture = f.isFuture;
             const classBadgeClass = f.flightClass === 4 ? 'class-first' : f.flightClass === 3 ? 'class-biz' : f.flightClass === 2 ? 'class-prem' : 'class-eco';
             const airlineInfo = AIRLINES[f.airlineCode];
-            const airlineColor = airlineInfo ? airlineInfo.color : '#38bdf8';
+            const airlineColor = sanitizeColor(airlineInfo ? airlineInfo.color : '#38bdf8');
+            const safeId = escapeJsAttr(f.id);
 
             return `
-              <tr class="flight-table-row ${isFuture ? 'row-future' : ''}" onclick="window.app.showFlightDetail('${f.id}')">
+              <tr class="flight-table-row ${isFuture ? 'row-future' : ''}" onclick="window.app.showFlightDetail('${safeId}')">
                 <td class="cell-date">
-                  <span class="flight-date-val">${f.date}</span>
+                  <span class="flight-date-val">${escapeHtml(f.date)}</span>
                   ${isFuture ? '<span class="badge-future">Scheduled</span>' : ''}
                 </td>
                 <td class="cell-flightno">
-                  <strong class="flight-num-badge">${f.flightNumber}</strong>
+                  <strong class="flight-num-badge">${escapeHtml(f.flightNumber)}</strong>
                 </td>
                 <td class="cell-airport">
                   <div class="ap-cell">
-                    <span class="ap-code">${f.fromCode}</span>
-                    <span class="ap-city">${f.fromAirport?.city || f.fromRaw}</span>
+                    <span class="ap-code">${escapeHtml(f.fromCode)}</span>
+                    <span class="ap-city">${escapeHtml(f.fromAirport?.city || f.fromRaw)}</span>
                   </div>
                 </td>
                 <td class="cell-arrow">➔</td>
                 <td class="cell-airport">
                   <div class="ap-cell">
-                    <span class="ap-code">${f.toCode}</span>
-                    <span class="ap-city">${f.toAirport?.city || f.toRaw}</span>
+                    <span class="ap-code">${escapeHtml(f.toCode)}</span>
+                    <span class="ap-city">${escapeHtml(f.toAirport?.city || f.toRaw)}</span>
                   </div>
                 </td>
                 <td class="cell-airline">
                   <div class="airline-pill" style="border-left-color: ${airlineColor}">
-                    <span>${f.airlineCode || f.airlineRaw}</span>
+                    <span>${escapeHtml(f.airlineCode || f.airlineRaw)}</span>
                   </div>
                 </td>
                 <td class="cell-aircraft">
-                  <span class="aircraft-chip" title="${f.aircraftRaw}">${f.aircraftCode || f.aircraftRaw || '—'}</span>
-                  ${f.registration ? `<span class="tail-chip">${f.registration}</span>` : ''}
+                  <span class="aircraft-chip" title="${escapeHtml(f.aircraftRaw)}">${escapeHtml(f.aircraftCode || f.aircraftRaw || '—')}</span>
+                  ${f.registration ? `<span class="tail-chip">${escapeHtml(f.registration)}</span>` : ''}
                 </td>
                 <td class="cell-dist">
                   <span class="dist-val">${(f.distanceKm || 0).toLocaleString()} km</span>
                 </td>
                 <td class="cell-dur">
-                  <span class="dur-val">${f.durationRaw || formatMinutes(f.durationMinutes)}</span>
+                  <span class="dur-val">${escapeHtml(f.durationRaw || formatMinutes(f.durationMinutes))}</span>
                 </td>
                 <td class="cell-class">
                   <div class="seat-class-stack">
-                    <span class="badge-class ${classBadgeClass}">${f.flightClassLabel || FLIGHT_CLASSES[f.flightClass] || 'Economy'}</span>
-                    ${f.seatNumber ? `<span class="badge-seat">${f.seatNumber} (${f.seatTypeLabel || SEAT_TYPES[f.seatType] || ''})</span>` : ''}
+                    <span class="badge-class ${classBadgeClass}">${escapeHtml(f.flightClassLabel || FLIGHT_CLASSES[f.flightClass] || 'Economy')}</span>
+                    ${f.seatNumber ? `<span class="badge-seat">${escapeHtml(f.seatNumber)} (${escapeHtml(f.seatTypeLabel || SEAT_TYPES[f.seatType] || '')})</span>` : ''}
                   </div>
                 </td>
                 <td class="cell-notes">
-                  <span class="note-snippet" title="${f.note || ''}">${f.note || '—'}</span>
+                  <span class="note-snippet" title="${escapeHtml(f.note || '')}">${escapeHtml(f.note || '—')}</span>
                 </td>
                 <td class="cell-actions text-right" onclick="event.stopPropagation()">
-                  <button class="btn-icon" title="View Boarding Pass" onclick="window.app.showFlightDetail('${f.id}')">🎫</button>
+                  <button class="btn-icon" title="View Boarding Pass" onclick="window.app.showFlightDetail('${safeId}')">🎫</button>
                   ${this.readOnly ? '' : `
-                    <button class="btn-icon" title="Edit Flight" onclick="window.app.openEditFlightModal('${f.id}')">✏️</button>
-                    <button class="btn-icon btn-danger-icon" title="Delete Flight" onclick="window.app.confirmDeleteFlight('${f.id}')">🗑️</button>
+                    <button class="btn-icon" title="Edit Flight" onclick="window.app.openEditFlightModal('${safeId}')">✏️</button>
+                    <button class="btn-icon btn-danger-icon" title="Delete Flight" onclick="window.app.confirmDeleteFlight('${safeId}')">🗑️</button>
                   `}
                 </td>
               </tr>
