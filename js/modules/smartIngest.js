@@ -8,6 +8,7 @@ import { lookupFlightSchedule } from '../data/flightSchedules.js';
 import { getAirport, calculateDistance } from '../data/airports.js';
 import { AIRLINES, extractAirlineCode, extractAircraftCode } from '../data/aircraft.js';
 import { SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS, parseDurationMinutes, formatMinutes } from './parser.js';
+import { isBCBPString, parseBCBP, decodeBoardingPassFromImageFile } from './bcbp.js';
 
 export class SmartIngestEngine {
   constructor(store, app) {
@@ -42,11 +43,45 @@ export class SmartIngestEngine {
   }
 
   /**
-   * Parse Raw Pasted Text / Email confirmation
+   * Enriches decoded IATA BCBP barcode segments with schedule metadata, airports & distances.
+   */
+  enrichBCBPFlights(bcbpSegments) {
+    const existingFlights = this.store?.getFlights?.() || [];
+    const enriched = (bcbpSegments || []).map(seg => {
+      const schedule = lookupFlightSchedule(seg.flightNumber, existingFlights);
+      const airlineEntry = AIRLINES[seg.airlineCode];
+      return {
+        ...seg,
+        depTime: schedule?.depTime || '10:00:00',
+        arrTime: schedule?.arrTime || '18:00:00',
+        duration: schedule?.duration || '',
+        airline: schedule?.airline || (airlineEntry ? `${airlineEntry.name} (${seg.airlineCode})` : seg.airlineCode || 'Commercial Airline'),
+        aircraft: schedule?.aircraft || 'Commercial Aircraft'
+      };
+    });
+
+    return this.normalizeExtractedFlights(enriched).map((norm, i) => ({
+      ...norm,
+      source: 'barcode',
+      barcodeFormat: bcbpSegments[i]?.barcodeFormat || 'BCBP',
+      dateYearInferred: Boolean(bcbpSegments[i]?.dateYearInferred)
+    }));
+  }
+
+  /**
+   * Parse Raw Pasted Text / Email confirmation (or pasted IATA BCBP barcode payload)
    */
   async parseText(rawText) {
     if (!rawText || rawText.trim().length === 0) {
       throw new Error('Please paste your flight confirmation or booking email text.');
+    }
+
+    // 0. Instant local IATA BCBP barcode string check
+    if (isBCBPString(rawText.trim())) {
+      const bcbpFlights = parseBCBP(rawText.trim());
+      if (bcbpFlights.length > 0) {
+        return this.enrichBCBPFlights(bcbpFlights);
+      }
     }
 
     // 1. Try authenticated Vercel Serverless Function /api/extract first
@@ -84,9 +119,61 @@ export class SmartIngestEngine {
   }
 
   /**
-   * Parse an uploaded Image file (Screenshot PNG/JPEG)
+   * Parse one or more uploaded Image files (Paper Boarding Pass Photos / Screenshots)
+   */
+  async parseImageFiles(files) {
+    const fileList = Array.from(files || []);
+    if (fileList.length === 0) {
+      throw new Error('Please choose a boarding pass photo or screenshot first.');
+    }
+    if (fileList.length === 1) {
+      return this.parseImageFile(fileList[0]);
+    }
+
+    const allExtracted = [];
+    const seenKeys = new Set();
+    let lastError = null;
+
+    for (const file of fileList) {
+      try {
+        const extracted = await this.parseImageFile(file);
+        for (const f of extracted) {
+          const key = `${f.date}_${f.flightNumber}_${f.fromCode}_${f.toCode}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            allExtracted.push(f);
+          }
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    if (allExtracted.length === 0) {
+      throw lastError || new Error('Could not detect flight details from the selected images.');
+    }
+    return allExtracted;
+  }
+
+  /**
+   * Parse an uploaded Image file (Boarding Pass Photo / Screenshot PNG/JPEG)
+   * Priority:
+   *   0. Local IATA BCBP Barcode Decoding (PDF417 / Aztec / QR — instant, $0, exact)
+   *   1. Authenticated Vercel /api/extract (Gemini Vision)
+   *   2. User's optional client Gemini API key
+   *   3. In-browser Tesseract OCR + Heuristics
    */
   async parseImageFile(file) {
+    // 0. Try instant local boarding pass barcode decode first (zero API cost!)
+    try {
+      const barcodeRes = await decodeBoardingPassFromImageFile(file);
+      if (barcodeRes && barcodeRes.flights && barcodeRes.flights.length > 0) {
+        return this.enrichBCBPFlights(barcodeRes.flights);
+      }
+    } catch (barcodeErr) {
+      console.warn('Barcode pre-scan note:', barcodeErr);
+    }
+
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = async () => {

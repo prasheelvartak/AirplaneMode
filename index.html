@@ -449,24 +449,55 @@
 
               <!-- Ingestion Input Mode Tabs -->
               <div class="smart-mode-tabs mb-3">
-                <button class="smart-tab-btn active" data-smart-mode="image" onclick="window.app.setSmartIngestMode('image')">
-                  📸 Screenshot (PNG/JPG)
+                <button class="smart-tab-btn active" data-smart-mode="scan" onclick="window.app.setSmartIngestMode('scan')">
+                  📷 Scan Barcode
+                </button>
+                <button class="smart-tab-btn" data-smart-mode="image" onclick="window.app.setSmartIngestMode('image')">
+                  📸 Photo / Screenshot
                 </button>
                 <button class="smart-tab-btn" data-smart-mode="pdf" onclick="window.app.setSmartIngestMode('pdf')">
                   📑 PDF E-Ticket
                 </button>
                 <button class="smart-tab-btn" data-smart-mode="text" onclick="window.app.setSmartIngestMode('text')">
-                  📝 Paste Email Text
+                  📝 Paste Text
                 </button>
               </div>
 
+              <!-- Mode 0: Live Paper / Mobile Boarding Pass Barcode Scanner -->
+              <div id="smart-scan-zone" class="barcode-scanner-zone">
+                <div class="barcode-viewport-wrap" id="barcode-viewport-io">
+                  <video id="barcode-video-io" class="barcode-video" playsinline muted autoplay></video>
+                  <div class="barcode-reticle">
+                    <span class="reticle-corner tl"></span>
+                    <span class="reticle-corner tr"></span>
+                    <span class="reticle-corner bl"></span>
+                    <span class="reticle-corner br"></span>
+                    <div class="barcode-laser-line"></div>
+                  </div>
+                  <div class="barcode-placeholder" id="barcode-placeholder-io">
+                    <div class="barcode-placeholder-icon">🎫</div>
+                    <h4>Scan Paper or Mobile Boarding Passes</h4>
+                    <p>Reads PDF417, Aztec &amp; QR IATA barcodes locally ($0, works offline). Scan multiple passes back-to-back!</p>
+                  </div>
+                </div>
+                <div id="barcode-status-io" class="barcode-status-bar">Ready to scan — point your rear camera at the boarding pass barcode.</div>
+                <div class="barcode-controls-row">
+                  <button type="button" id="barcode-toggle-btn-io" class="btn btn-smart btn-sm" onclick="window.app.toggleBarcodeScanner('io')">
+                    📷 Start Camera Scanner
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.setSmartIngestMode('image'); window.app.triggerSmartFileInput('io');">
+                    🖼️ Upload Pass Photo(s)
+                  </button>
+                </div>
+              </div>
+
               <!-- Mode 1 & 2: Image / PDF Dropzone -->
-              <div id="smart-file-zone" class="drop-zone smart-dropzone cursor-pointer" onclick="window.app.triggerSmartFileInput('io')">
+              <div id="smart-file-zone" class="drop-zone smart-dropzone cursor-pointer" style="display: none;" onclick="window.app.triggerSmartFileInput('io')">
                 <div class="drop-icon" id="smart-drop-icon">📸</div>
-                <h4 id="smart-drop-title">Drop Screenshot or PDF here</h4>
-                <p id="smart-drop-sub">or tap to choose from camera / photo library / files</p>
+                <h4 id="smart-drop-title">Drop Boarding Pass Photos or Screenshots</h4>
+                <p id="smart-drop-sub">Select one or multiple photos — decodes barcodes locally first, then AI/OCR</p>
                 <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="window.app.triggerSmartFileInput('io'); event.stopPropagation();">
-                  📁 Browse Photos & Files
+                  📁 Browse Photos &amp; Files
                 </button>
                 
                 <!-- Live File / Image Preview -->
@@ -476,16 +507,16 @@
                   <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="window.app.clearSmartFile(event)">Remove</button>
                 </div>
               </div>
-              <input type="file" id="smart-file-input" onchange="window.app.onFileInputChanged(this, 'io')" accept="image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.heic,.webp" style="display: none;">
+              <input type="file" id="smart-file-input" multiple onchange="window.app.onFileInputChanged(this, 'io')" accept="image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.heic,.webp" style="display: none;">
 
               <!-- Mode 3: Raw Text Paste -->
               <div id="smart-text-zone" class="smart-text-zone" style="display: none;">
-                <textarea id="smart-text-input" class="form-control" rows="5" placeholder="Paste your airline confirmation email or booking receipt text here... (e.g. American Airlines confirmation for AA50 from DFW to LHR on June 15...)"></textarea>
+                <textarea id="smart-text-input" class="form-control" rows="5" placeholder="Paste your airline confirmation email, receipt text, or raw IATA BCBP barcode string (M1...) here..."></textarea>
               </div>
 
               <!-- Parse Action Row -->
               <div class="smart-action-row mt-3 flex items-center justify-between">
-                <button id="smart-parse-btn" class="btn btn-smart" onclick="window.app.runSmartIngest()">
+                <button id="smart-parse-btn" class="btn btn-smart" style="display: none;" onclick="window.app.runSmartIngest()">
                   ✨ Extract Flight Details
                 </button>
                 <small class="text-muted cursor-pointer" onclick="window.app.toggleGeminiKeyPrompt()">⚙️ Gemini Key Settings</small>
@@ -756,12 +787,15 @@
         <button class="modal-close-btn" aria-label="Close modal">&times;</button>
       </div>
       <div class="modal-body" id="smart-ingest-modal-body">
-        <p class="text-muted text-sm mb-3">Drop an airline confirmation screenshot (PNG/JPG), PDF e-ticket, or paste confirmation text.</p>
+        <p class="text-muted text-sm mb-3">Scan paper or mobile boarding pass barcodes (PDF417, Aztec, QR), upload pass photos/PDFs, or paste confirmation text.</p>
         
         <!-- Input Tabs -->
         <div class="smart-mode-tabs mb-3">
-          <button class="smart-tab-btn active" data-smart-modal-mode="image" onclick="window.app.setSmartModalMode('image')">
-            📸 Screenshot
+          <button class="smart-tab-btn active" data-smart-modal-mode="scan" onclick="window.app.setSmartModalMode('scan')">
+            📷 Scan Barcode
+          </button>
+          <button class="smart-tab-btn" data-smart-modal-mode="image" onclick="window.app.setSmartModalMode('image')">
+            📸 Photo / Screenshot
           </button>
           <button class="smart-tab-btn" data-smart-modal-mode="pdf" onclick="window.app.setSmartModalMode('pdf')">
             📑 PDF E-Ticket
@@ -771,12 +805,40 @@
           </button>
         </div>
 
-        <div id="smart-modal-file-zone" class="drop-zone smart-dropzone cursor-pointer" onclick="window.app.triggerSmartFileInput('modal')">
+        <!-- Live Camera Barcode Scanner (Multi-Pass Batch Mode) -->
+        <div id="smart-modal-scan-zone" class="barcode-scanner-zone">
+          <div class="barcode-viewport-wrap" id="barcode-viewport-modal">
+            <video id="barcode-video-modal" class="barcode-video" playsinline muted autoplay></video>
+            <div class="barcode-reticle">
+              <span class="reticle-corner tl"></span>
+              <span class="reticle-corner tr"></span>
+              <span class="reticle-corner bl"></span>
+              <span class="reticle-corner br"></span>
+              <div class="barcode-laser-line"></div>
+            </div>
+            <div class="barcode-placeholder" id="barcode-placeholder-modal">
+              <div class="barcode-placeholder-icon">🎫</div>
+              <h4>Scan Multiple Boarding Passes Back-to-Back</h4>
+              <p>Hold each paper or wallet boarding pass barcode in frame — scanned flights stack below automatically.</p>
+            </div>
+          </div>
+          <div id="barcode-status-modal" class="barcode-status-bar">Tap Start Camera to scan paper boarding passes (PDF417 / Aztec / QR).</div>
+          <div class="barcode-controls-row">
+            <button type="button" id="barcode-toggle-btn-modal" class="btn btn-smart btn-sm" onclick="window.app.toggleBarcodeScanner('modal')">
+              📷 Start Camera Scanner
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.setSmartModalMode('image'); window.app.triggerSmartFileInput('modal');">
+              🖼️ Upload Pass Photo(s)
+            </button>
+          </div>
+        </div>
+
+        <div id="smart-modal-file-zone" class="drop-zone smart-dropzone cursor-pointer" style="display: none;" onclick="window.app.triggerSmartFileInput('modal')">
           <div class="drop-icon">📸</div>
-          <h4>Drop Screenshot or PDF here</h4>
-          <p>or tap to browse photos & files</p>
+          <h4>Drop Boarding Pass Photos or Screenshots</h4>
+          <p>Select one or multiple photos — decodes barcodes locally first</p>
           <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="window.app.triggerSmartFileInput('modal'); event.stopPropagation();">
-            📁 Browse Photos & Files
+            📁 Browse Photos &amp; Files
           </button>
           
           <div id="smart-modal-preview" class="smart-file-preview" style="display: none;">
@@ -785,14 +847,14 @@
             <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="window.app.clearSmartModalFile(event)">Remove</button>
           </div>
         </div>
-        <input type="file" id="smart-modal-file-input" onchange="window.app.onFileInputChanged(this, 'modal')" accept="image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.heic,.webp" style="display: none;">
+        <input type="file" id="smart-modal-file-input" multiple onchange="window.app.onFileInputChanged(this, 'modal')" accept="image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.heic,.webp" style="display: none;">
 
         <div id="smart-modal-text-zone" class="smart-text-zone" style="display: none;">
-          <textarea id="smart-modal-text-input" class="form-control" rows="5" placeholder="Paste booking confirmation email text..."></textarea>
+          <textarea id="smart-modal-text-input" class="form-control" rows="5" placeholder="Paste booking confirmation email text or raw IATA BCBP string (M1...)..."></textarea>
         </div>
 
         <div class="mt-3 flex items-center justify-between">
-          <button id="smart-modal-parse-btn" class="btn btn-smart" onclick="window.app.runSmartModalIngest()">
+          <button id="smart-modal-parse-btn" class="btn btn-smart" style="display: none;" onclick="window.app.runSmartModalIngest()">
             ✨ Extract Flights
           </button>
           <small class="text-muted cursor-pointer" onclick="window.app.openAdvancedSettings()">⚙️ Advanced Settings</small>

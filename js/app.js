@@ -6,6 +6,7 @@ import { AircraftRegistryView } from './modules/aircraftView.js';
 import { SmartIngestEngine } from './modules/smartIngest.js';
 import { CloudSyncService, normalizeSlug } from './modules/cloudSync.js';
 import { escapeHtml, escapeJsAttr, sanitizeColor } from './modules/sanitize.js';
+import { decodeBoardingPassFromCanvas, warmupBarcodeScanner } from './modules/bcbp.js';
 import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
 import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from './data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from './data/aircraft.js';
@@ -23,8 +24,16 @@ class SkyLogApp {
     
     this.editingFlightId = null;
     this.deferredPwaPrompt = null;
-    this.activeSmartFile = null;
-    this.activeSmartModalFile = null;
+    this.activeSmartFiles = [];
+    this.activeSmartModalFiles = [];
+    this.currentSmartExtracted = [];
+    this.scannerStream = null;
+    this.scannerContext = null;
+    this.scannerTimer = null;
+    this.scannerBusy = false;
+    this.scannerCanvas = null;
+    this.lastScannedRaw = '';
+    this.lastScannedAt = 0;
     this.isReadOnlyShareMode = false;
     this.sharedDashboard = null;
     this.authModalMode = 'signin';
@@ -297,6 +306,9 @@ class SkyLogApp {
   }
 
   switchTab(tabId) {
+    if (this.scannerStream) {
+      this.stopBarcodeScanner();
+    }
     this.currentTab = tabId;
     
     // Update tab navigation buttons
@@ -1165,11 +1177,6 @@ class SkyLogApp {
     this.map.setFilter({ year: 'all', search: '', airline: 'all', aircraft: 'all' });
   }
 
-  closeModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (modal) modal.classList.remove('active');
-  }
-
   // --- Event Listeners Attachment ---
 
   attachEventListeners() {
@@ -1256,21 +1263,42 @@ class SkyLogApp {
     document.querySelectorAll('.modal-close-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const modal = btn.closest('.modal-overlay');
-        if (modal) modal.classList.remove('active');
+        if (modal) this.closeModal(modal);
       });
     });
 
     // Close modal when clicking outside content
     document.querySelectorAll('.modal-overlay').forEach(modal => {
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) modal.classList.remove('active');
+        if (e.target === modal) this.closeModal(modal);
       });
+    });
+
+    // Close active modal on Escape key (ensuring live camera scanner stops)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-overlay.active').forEach(modal => {
+          this.closeModal(modal);
+        });
+      }
+    });
+
+    // Release camera immediately if user switches apps or tabs on mobile
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.scannerStream) {
+        this.stopBarcodeScanner();
+      }
     });
   }
 
   closeModal(modalId) {
     const modal = typeof modalId === 'string' ? document.getElementById(modalId) : modalId;
-    if (modal) modal.classList.remove('active');
+    if (modal) {
+      modal.classList.remove('active');
+      if (modal.id === 'smart-ingest-modal') {
+        this.stopBarcodeScanner();
+      }
+    }
   }
 
   openAdvancedSettings() {
@@ -1281,16 +1309,18 @@ class SkyLogApp {
   }
 
   // =========================================================================
-  // Smart Ingestion Handlers (Screenshots, PDFs, Pasted Emails)
+  // Smart Ingestion & Live Boarding Pass Barcode Scanner Handlers
   // =========================================================================
 
   openSmartIngestModal() {
     const modal = document.getElementById('smart-ingest-modal');
     if (modal) {
       this.clearSmartModalFile();
+      this.currentSmartExtracted = [];
       const resContainer = document.getElementById('smart-modal-extracted-results');
       if (resContainer) resContainer.style.display = 'none';
       modal.classList.add('active');
+      warmupBarcodeScanner();
     }
   }
 
@@ -1320,9 +1350,9 @@ class SkyLogApp {
   }
 
   onFileInputChanged(inputEl, context) {
-    if (inputEl && inputEl.files && inputEl.files[0]) {
-      const file = inputEl.files[0];
-      this.handleSmartFileSelected(file, context);
+    if (inputEl && inputEl.files && inputEl.files.length > 0) {
+      const files = Array.from(inputEl.files);
+      this.handleSmartFilesSelected(files, context);
       inputEl.value = '';
     }
   }
@@ -1337,8 +1367,8 @@ class SkyLogApp {
       smartZone.addEventListener('drop', (e) => {
         e.preventDefault();
         smartZone.classList.remove('drag-over');
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-          this.handleSmartFileSelected(e.dataTransfer.files[0], 'io');
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          this.handleSmartFilesSelected(Array.from(e.dataTransfer.files), 'io');
         }
       });
     }
@@ -1352,82 +1382,280 @@ class SkyLogApp {
       modalZone.addEventListener('drop', (e) => {
         e.preventDefault();
         modalZone.classList.remove('drag-over');
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-          this.handleSmartFileSelected(e.dataTransfer.files[0], 'modal');
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          this.handleSmartFilesSelected(Array.from(e.dataTransfer.files), 'modal');
         }
       });
     }
   }
 
   setSmartIngestMode(mode) {
-    document.querySelectorAll('.smart-mode-tabs .smart-tab-btn').forEach(btn => {
+    if (mode !== 'scan') this.stopBarcodeScanner();
+    document.querySelectorAll('#tab-io .smart-mode-tabs .smart-tab-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.smartMode === mode);
     });
+    const scanZone = document.getElementById('smart-scan-zone');
     const fileZone = document.getElementById('smart-file-zone');
     const textZone = document.getElementById('smart-text-zone');
+    const parseBtn = document.getElementById('smart-parse-btn');
     const dropIcon = document.getElementById('smart-drop-icon');
     const dropTitle = document.getElementById('smart-drop-title');
     const dropSub = document.getElementById('smart-drop-sub');
     const fileInput = document.getElementById('smart-file-input');
 
-    if (mode === 'text') {
-      if (fileZone) fileZone.style.display = 'none';
-      if (textZone) textZone.style.display = 'block';
-    } else {
-      if (fileZone) fileZone.style.display = 'block';
-      if (textZone) textZone.style.display = 'none';
-      if (mode === 'image') {
-        if (dropIcon) dropIcon.textContent = '📸';
-        if (dropTitle) dropTitle.textContent = 'Drop Screenshot (PNG/JPG) here';
-        if (dropSub) dropSub.textContent = 'or tap to choose from camera / photo library';
-        if (fileInput) fileInput.accept = 'image/*,.png,.jpg,.jpeg,.heic,.webp';
-      } else {
-        if (dropIcon) dropIcon.textContent = '📑';
-        if (dropTitle) dropTitle.textContent = 'Drop PDF E-Ticket or Boarding Pass here';
-        if (dropSub) dropSub.textContent = 'or tap to browse PDF documents';
-        if (fileInput) fileInput.accept = 'application/pdf,.pdf';
-      }
+    if (scanZone) scanZone.style.display = mode === 'scan' ? 'flex' : 'none';
+    if (fileZone) fileZone.style.display = (mode === 'image' || mode === 'pdf') ? 'block' : 'none';
+    if (textZone) textZone.style.display = mode === 'text' ? 'block' : 'none';
+    if (parseBtn) parseBtn.style.display = mode === 'scan' ? 'none' : 'inline-flex';
+
+    if (mode === 'image') {
+      if (dropIcon) dropIcon.textContent = '📸';
+      if (dropTitle) dropTitle.textContent = 'Drop Boarding Pass Photos or Screenshots';
+      if (dropSub) dropSub.textContent = 'Select one or multiple photos — decodes barcodes locally first, then AI/OCR';
+      if (fileInput) { fileInput.accept = 'image/*,.png,.jpg,.jpeg,.heic,.webp'; fileInput.multiple = true; }
+    } else if (mode === 'pdf') {
+      if (dropIcon) dropIcon.textContent = '📑';
+      if (dropTitle) dropTitle.textContent = 'Drop PDF E-Ticket or Boarding Pass here';
+      if (dropSub) dropSub.textContent = 'or tap to browse PDF documents';
+      if (fileInput) { fileInput.accept = 'application/pdf,.pdf'; fileInput.multiple = false; }
+    } else if (mode === 'scan') {
+      warmupBarcodeScanner();
     }
   }
 
   setSmartModalMode(mode) {
+    if (mode !== 'scan') this.stopBarcodeScanner();
     document.querySelectorAll('#smart-ingest-modal .smart-tab-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.smartModalMode === mode);
     });
+    const scanZone = document.getElementById('smart-modal-scan-zone');
     const fileZone = document.getElementById('smart-modal-file-zone');
     const textZone = document.getElementById('smart-modal-text-zone');
+    const parseBtn = document.getElementById('smart-modal-parse-btn');
     const fileInput = document.getElementById('smart-modal-file-input');
     const dropIcon = fileZone ? fileZone.querySelector('.drop-icon') : null;
     const dropTitle = fileZone ? fileZone.querySelector('h4') : null;
     const dropSub = fileZone ? fileZone.querySelector('p') : null;
 
-    if (mode === 'text') {
-      if (fileZone) fileZone.style.display = 'none';
-      if (textZone) textZone.style.display = 'block';
-    } else {
-      if (fileZone) fileZone.style.display = 'block';
-      if (textZone) textZone.style.display = 'none';
-      if (mode === 'image') {
-        if (dropIcon) dropIcon.textContent = '📸';
-        if (dropTitle) dropTitle.textContent = 'Drop Screenshot (PNG/JPG) here';
-        if (dropSub) dropSub.textContent = 'or tap to browse photos & files';
-        if (fileInput) fileInput.accept = 'image/*,.png,.jpg,.jpeg,.heic,.webp';
-      } else {
-        if (dropIcon) dropIcon.textContent = '📑';
-        if (dropTitle) dropTitle.textContent = 'Drop PDF E-Ticket or Boarding Pass here';
-        if (dropSub) dropSub.textContent = 'or tap to browse PDF documents';
-        if (fileInput) fileInput.accept = 'application/pdf,.pdf';
-      }
+    if (scanZone) scanZone.style.display = mode === 'scan' ? 'flex' : 'none';
+    if (fileZone) fileZone.style.display = (mode === 'image' || mode === 'pdf') ? 'block' : 'none';
+    if (textZone) textZone.style.display = mode === 'text' ? 'block' : 'none';
+    if (parseBtn) parseBtn.style.display = mode === 'scan' ? 'none' : 'inline-flex';
+
+    if (mode === 'image') {
+      if (dropIcon) dropIcon.textContent = '📸';
+      if (dropTitle) dropTitle.textContent = 'Drop Boarding Pass Photos or Screenshots';
+      if (dropSub) dropSub.textContent = 'Select one or multiple photos — decodes barcodes locally first';
+      if (fileInput) { fileInput.accept = 'image/*,.png,.jpg,.jpeg,.heic,.webp'; fileInput.multiple = true; }
+    } else if (mode === 'pdf') {
+      if (dropIcon) dropIcon.textContent = '📑';
+      if (dropTitle) dropTitle.textContent = 'Drop PDF E-Ticket or Boarding Pass here';
+      if (dropSub) dropSub.textContent = 'or tap to browse PDF documents';
+      if (fileInput) { fileInput.accept = 'application/pdf,.pdf'; fileInput.multiple = false; }
+    } else if (mode === 'scan') {
+      warmupBarcodeScanner();
     }
   }
 
-  handleSmartFileSelected(file, context = 'io') {
-    if (!file) return;
-    const isImage = (file.type && file.type.startsWith('image/')) || 
-                    /\.(png|jpe?g|webp|heic|heif|bmp|gif|svg)$/i.test(file.name);
+  // --- Live Camera Boarding Pass Barcode Scanner (Batch Mode) ---
+
+  async toggleBarcodeScanner(context = 'modal') {
+    if (this.scannerStream && this.scannerContext === context) {
+      this.stopBarcodeScanner();
+      return;
+    }
+    await this.startBarcodeScanner(context);
+  }
+
+  _setScannerStatus(context, message, type = '') {
+    const el = document.getElementById(`barcode-status-${context}`);
+    if (!el) return;
+    el.textContent = message;
+    el.className = `barcode-status-bar ${type}`.trim();
+  }
+
+  _playScanBeep() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 1046;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => { osc.stop(); ctx.close(); }, 110);
+    } catch (e) {}
+  }
+
+  async startBarcodeScanner(context = 'modal') {
+    this.stopBarcodeScanner();
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      this._setScannerStatus(context, '⚠️ Live camera is unavailable in this browser. Tap "Upload Pass Photo(s)" instead.', 'error');
+      return;
+    }
+
+    const video = document.getElementById(`barcode-video-${context}`);
+    const viewport = document.getElementById(`barcode-viewport-${context}`);
+    const toggleBtn = document.getElementById(`barcode-toggle-btn-${context}`);
+    if (!video || !viewport) return;
+
+    warmupBarcodeScanner();
+    this._setScannerStatus(context, '⏳ Opening camera & loading barcode decoder...', '');
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
+
+      this.scannerStream = stream;
+      this.scannerContext = context;
+      this.scannerBusy = false;
+      this.lastScannedRaw = '';
+      this.lastScannedAt = 0;
+
+      video.srcObject = stream;
+      await video.play();
+
+      viewport.classList.add('scanning');
+      if (toggleBtn) toggleBtn.textContent = '⏹️ Stop Camera';
+      this._setScannerStatus(context, '📷 Scanning... Hold boarding pass barcode steady inside the frame.', '');
+
+      if (!this.scannerCanvas) {
+        this.scannerCanvas = document.createElement('canvas');
+      }
+
+      this.scannerTimer = setInterval(() => {
+        this._scanCameraFrame(context);
+      }, 260);
+    } catch (err) {
+      this.stopBarcodeScanner();
+      const msg = err?.name === 'NotAllowedError'
+        ? '⚠️ Camera permission denied. Allow camera access or tap "Upload Pass Photo(s)".'
+        : `⚠️ Could not open camera (${err?.message || 'unavailable'}). Tap "Upload Pass Photo(s)" instead.`;
+      this._setScannerStatus(context, msg, 'error');
+    }
+  }
+
+  stopBarcodeScanner() {
+    if (this.scannerTimer) {
+      clearInterval(this.scannerTimer);
+      this.scannerTimer = null;
+    }
+    if (this.scannerStream) {
+      this.scannerStream.getTracks().forEach(t => {
+        try { t.stop(); } catch (e) {}
+      });
+      this.scannerStream = null;
+    }
+
+    ['io', 'modal'].forEach(ctx => {
+      const video = document.getElementById(`barcode-video-${ctx}`);
+      const viewport = document.getElementById(`barcode-viewport-${ctx}`);
+      const toggleBtn = document.getElementById(`barcode-toggle-btn-${ctx}`);
+      if (video) video.srcObject = null;
+      if (viewport) viewport.classList.remove('scanning', 'scan-flash');
+      if (toggleBtn) toggleBtn.textContent = '📷 Start Camera Scanner';
+    });
+
+    this.scannerContext = null;
+    this.scannerBusy = false;
+  }
+
+  async _scanCameraFrame(context) {
+    if (this.scannerBusy || !this.scannerStream || this.scannerContext !== context) return;
+    const video = document.getElementById(`barcode-video-${context}`);
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+
+    this.scannerBusy = true;
+    try {
+      const canvas = this.scannerCanvas;
+      const scale = Math.min(1, 1280 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const decoded = await decodeBoardingPassFromCanvas(canvas);
+      if (!decoded || !decoded.flights || decoded.flights.length === 0) return;
+
+      const now = Date.now();
+      if (decoded.raw === this.lastScannedRaw && now - this.lastScannedAt < 3000) {
+        return; // Cooldown so holding steady doesn't re-trigger
+      }
+      this.lastScannedRaw = decoded.raw;
+      this.lastScannedAt = now;
+
+      const enriched = this.smartIngest.enrichBCBPFlights(decoded.flights);
+      const existing = Array.isArray(this.currentSmartExtracted) ? [...this.currentSmartExtracted] : [];
+      const seenKeys = new Set(existing.map(f => `${f.date}_${f.flightNumber}_${f.fromCode}_${f.toCode}`));
+
+      let addedCount = 0;
+      const addedLabels = [];
+      for (const fl of enriched) {
+        const key = `${fl.date}_${fl.flightNumber}_${fl.fromCode}_${fl.toCode}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          existing.push(fl);
+          addedCount++;
+          addedLabels.push(`${fl.flightNumber} (${fl.fromCode}→${fl.toCode})`);
+        }
+      }
+
+      const viewport = document.getElementById(`barcode-viewport-${context}`);
+      if (viewport) {
+        viewport.classList.add('scan-flash');
+        setTimeout(() => viewport.classList.remove('scan-flash'), 450);
+      }
+
+      if (addedCount > 0) {
+        this._playScanBeep();
+        this.currentSmartExtracted = existing;
+        const containerId = context === 'modal' ? 'smart-modal-extracted-results' : 'smart-extracted-results';
+        const resultsEl = document.getElementById(containerId);
+        if (resultsEl) resultsEl.style.display = 'block';
+        this.renderSmartResults(existing, containerId);
+        this._setScannerStatus(
+          context,
+          `✅ Scanned ${addedLabels.join(', ')} (${existing.length} queued) — slide next pass or tap Add below!`,
+          'success'
+        );
+      } else {
+        this._setScannerStatus(
+          context,
+          `ℹ️ Already queued (${enriched[0].flightNumber} ${enriched[0].fromCode}→${enriched[0].toCode}) — slide your next boarding pass.`,
+          ''
+        );
+      }
+    } catch (err) {
+      console.warn('Camera frame scan note:', err);
+    } finally {
+      this.scannerBusy = false;
+    }
+  }
+
+  handleSmartFilesSelected(files, context = 'io') {
+    const fileList = Array.isArray(files) ? files : [files];
+    if (fileList.length === 0) return;
+    const firstFile = fileList[0];
+    const isImage = (firstFile.type && firstFile.type.startsWith('image/')) ||
+                    /\.(png|jpe?g|webp|heic|heif|bmp|gif|svg)$/i.test(firstFile.name);
+    const isPdf = !isImage && (/\.pdf$/i.test(firstFile.name) || firstFile.type === 'application/pdf');
 
     if (context === 'io') {
-      this.activeSmartFile = file;
+      this.activeSmartFiles = fileList;
+      if (isPdf) this.setSmartIngestMode('pdf');
+      else this.setSmartIngestMode('image');
+
       const preview = document.getElementById('smart-file-preview');
       const imgEl = document.getElementById('smart-preview-img');
       const infoEl = document.getElementById('smart-preview-info');
@@ -1437,23 +1665,29 @@ class SkyLogApp {
         const reader = new FileReader();
         reader.onload = (e) => {
           if (imgEl) { imgEl.src = e.target.result; imgEl.style.display = 'block'; }
-          if (infoEl) infoEl.textContent = `📸 ${file.name} (${(file.size / 1024).toFixed(0)} KB)`;
+          if (infoEl) {
+            infoEl.textContent = fileList.length > 1
+              ? `📸 ${fileList.length} boarding pass photos selected`
+              : `📸 ${firstFile.name} (${(firstFile.size / 1024).toFixed(0)} KB)`;
+          }
         };
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(firstFile);
       } else {
         if (imgEl) imgEl.style.display = 'none';
-        if (infoEl) infoEl.textContent = `📑 ${file.name} (${(file.size / 1024).toFixed(0)} KB)`;
+        if (infoEl) infoEl.textContent = `📑 ${firstFile.name} (${(firstFile.size / 1024).toFixed(0)} KB)`;
       }
 
-      // Show immediate status & trigger extraction
       const resultsContainer = document.getElementById('smart-extracted-results');
       if (resultsContainer) {
         resultsContainer.style.display = 'block';
-        resultsContainer.innerHTML = '<div class="text-center p-3 text-cyan animate-pulse">⚡ Image loaded! Extracting flight details...</div>';
+        resultsContainer.innerHTML = `<div class="text-center p-3 text-cyan animate-pulse">⚡ Scanning ${fileList.length > 1 ? `${fileList.length} photos` : 'file'} for boarding pass barcodes &amp; flight details...</div>`;
       }
-      setTimeout(() => this.runSmartIngest(), 300);
+      setTimeout(() => this.runSmartIngest(), 250);
     } else {
-      this.activeSmartModalFile = file;
+      this.activeSmartModalFiles = fileList;
+      if (isPdf) this.setSmartModalMode('pdf');
+      else this.setSmartModalMode('image');
+
       const preview = document.getElementById('smart-modal-preview');
       const imgEl = document.getElementById('smart-modal-preview-img');
       const infoEl = document.getElementById('smart-modal-preview-info');
@@ -1463,27 +1697,30 @@ class SkyLogApp {
         const reader = new FileReader();
         reader.onload = (e) => {
           if (imgEl) { imgEl.src = e.target.result; imgEl.style.display = 'block'; }
-          if (infoEl) infoEl.textContent = `📸 ${file.name}`;
+          if (infoEl) {
+            infoEl.textContent = fileList.length > 1
+              ? `📸 ${fileList.length} boarding pass photos selected`
+              : `📸 ${firstFile.name}`;
+          }
         };
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(firstFile);
       } else {
         if (imgEl) imgEl.style.display = 'none';
-        if (infoEl) infoEl.textContent = `📑 ${file.name}`;
+        if (infoEl) infoEl.textContent = `📑 ${firstFile.name}`;
       }
 
-      // Show immediate status & trigger extraction
       const resultsContainer = document.getElementById('smart-modal-extracted-results');
       if (resultsContainer) {
         resultsContainer.style.display = 'block';
-        resultsContainer.innerHTML = '<div class="text-center p-3 text-cyan animate-pulse">⚡ Image loaded! Extracting flight details...</div>';
+        resultsContainer.innerHTML = `<div class="text-center p-3 text-cyan animate-pulse">⚡ Scanning ${fileList.length > 1 ? `${fileList.length} photos` : 'file'} for boarding pass barcodes &amp; flight details...</div>`;
       }
-      setTimeout(() => this.runSmartModalIngest(), 300);
+      setTimeout(() => this.runSmartModalIngest(), 250);
     }
   }
 
   clearSmartFile(e) {
     if (e) e.stopPropagation();
-    this.activeSmartFile = null;
+    this.activeSmartFiles = [];
     const preview = document.getElementById('smart-file-preview');
     const input = document.getElementById('smart-file-input');
     const res = document.getElementById('smart-extracted-results');
@@ -1494,7 +1731,7 @@ class SkyLogApp {
 
   clearSmartModalFile(e) {
     if (e) e.stopPropagation();
-    this.activeSmartModalFile = null;
+    this.activeSmartModalFiles = [];
     const preview = document.getElementById('smart-modal-preview');
     const input = document.getElementById('smart-modal-file-input');
     const res = document.getElementById('smart-modal-extracted-results');
@@ -1506,12 +1743,12 @@ class SkyLogApp {
   async runSmartIngest() {
     const btn = document.getElementById('smart-parse-btn');
     const resultsContainer = document.getElementById('smart-extracted-results');
-    const activeTab = document.querySelector('.smart-mode-tabs .smart-tab-btn.active')?.dataset.smartMode || 'image';
+    const activeTab = document.querySelector('#tab-io .smart-mode-tabs .smart-tab-btn.active')?.dataset.smartMode || 'image';
 
     if (btn) { btn.disabled = true; btn.textContent = '🧠 Extracting flight details...'; }
     if (resultsContainer) { 
       resultsContainer.style.display = 'block'; 
-      resultsContainer.innerHTML = '<div class="text-center p-3 text-cyan animate-pulse">🧠 Scanning itinerary & extracting flight segments...</div>'; 
+      resultsContainer.innerHTML = '<div class="text-center p-3 text-cyan animate-pulse">🧠 Scanning barcodes &amp; extracting flight segments...</div>'; 
     }
 
     try {
@@ -1520,11 +1757,15 @@ class SkyLogApp {
         const textVal = document.getElementById('smart-text-input')?.value || '';
         extracted = await this.smartIngest.parseText(textVal);
       } else if (activeTab === 'image') {
-        if (!this.activeSmartFile) throw new Error('Please select or drop a flight screenshot (PNG/JPEG) first.');
-        extracted = await this.smartIngest.parseImageFile(this.activeSmartFile);
+        if (!this.activeSmartFiles || this.activeSmartFiles.length === 0) {
+          throw new Error('Please select or drop one or more boarding pass photos/screenshots first.');
+        }
+        extracted = await this.smartIngest.parseImageFiles(this.activeSmartFiles);
       } else {
-        if (!this.activeSmartFile) throw new Error('Please select or drop a PDF e-ticket first.');
-        extracted = await this.smartIngest.parsePdfFile(this.activeSmartFile);
+        if (!this.activeSmartFiles || this.activeSmartFiles.length === 0) {
+          throw new Error('Please select or drop a PDF e-ticket first.');
+        }
+        extracted = await this.smartIngest.parsePdfFile(this.activeSmartFiles[0]);
       }
 
       this.currentSmartExtracted = extracted;
@@ -1538,12 +1779,12 @@ class SkyLogApp {
                 <span>🔑</span>
                 <span>Gemini API Key Required for Screenshot Scanning</span>
               </div>
-              <p class="text-xs text-muted mb-2">Screenshot extraction uses Gemini Flash Vision. Enter your free Google AI Studio key:</p>
+              <p class="text-xs text-muted mb-2">No barcode was detected on this screenshot. Sign in to use server AI vision, or enter your free Google AI Studio key:</p>
               <div class="flex gap-2">
                 <input type="password" id="inline-gemini-key-io" class="form-control form-control-sm" placeholder="AIzaSy...">
                 <button class="btn btn-primary btn-sm" onclick="window.app.saveInlineGeminiKey('io')">Save & Extract</button>
               </div>
-              <small class="text-muted text-xs mt-2 block">Get a free key in 10s from <a href="https://aistudio.google.com/apikey" target="_blank" class="text-cyan underline font-semibold">Google AI Studio</a>. Saved locally in your browser.</small>
+              <small class="text-muted text-xs mt-2 block">Get a free key in 10s from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-cyan underline font-semibold">Google AI Studio</a>. Saved locally in your browser.</small>
             </div>
           `;
         } else {
@@ -1563,7 +1804,7 @@ class SkyLogApp {
     if (btn) { btn.disabled = true; btn.textContent = '🧠 Extracting...'; }
     if (resultsContainer) { 
       resultsContainer.style.display = 'block'; 
-      resultsContainer.innerHTML = '<div class="text-center p-3 text-cyan animate-pulse">🧠 Parsing flight details...</div>'; 
+      resultsContainer.innerHTML = '<div class="text-center p-3 text-cyan animate-pulse">🧠 Scanning barcodes &amp; parsing flight details...</div>'; 
     }
 
     try {
@@ -1572,11 +1813,15 @@ class SkyLogApp {
         const textVal = document.getElementById('smart-modal-text-input')?.value || '';
         extracted = await this.smartIngest.parseText(textVal);
       } else if (activeTab === 'image') {
-        if (!this.activeSmartModalFile) throw new Error('Please choose a screenshot first.');
-        extracted = await this.smartIngest.parseImageFile(this.activeSmartModalFile);
+        if (!this.activeSmartModalFiles || this.activeSmartModalFiles.length === 0) {
+          throw new Error('Please choose one or more boarding pass photos/screenshots first.');
+        }
+        extracted = await this.smartIngest.parseImageFiles(this.activeSmartModalFiles);
       } else {
-        if (!this.activeSmartModalFile) throw new Error('Please choose a PDF e-ticket first.');
-        extracted = await this.smartIngest.parsePdfFile(this.activeSmartModalFile);
+        if (!this.activeSmartModalFiles || this.activeSmartModalFiles.length === 0) {
+          throw new Error('Please choose a PDF e-ticket first.');
+        }
+        extracted = await this.smartIngest.parsePdfFile(this.activeSmartModalFiles[0]);
       }
 
       this.currentSmartExtracted = extracted;
@@ -1590,7 +1835,7 @@ class SkyLogApp {
                 <span>🔑</span>
                 <span>Gemini API Key Required for Screenshot Vision</span>
               </div>
-              <p class="text-xs text-muted mb-2">Screenshot extraction uses Gemini Flash Vision. Enter your free Google AI Studio key:</p>
+              <p class="text-xs text-muted mb-2">No barcode was detected on this screenshot. Sign in to use server AI vision, or enter your free Google AI Studio key:</p>
               <div class="flex gap-2">
                 <input type="password" id="inline-gemini-key-modal" class="form-control form-control-sm" placeholder="AIzaSy...">
                 <button class="btn btn-primary btn-sm" onclick="window.app.saveInlineGeminiKey('modal')">Save & Extract</button>
@@ -1646,11 +1891,13 @@ class SkyLogApp {
         <div class="smart-flights-list">
           ${flights.map((f, idx) => `
             <div class="smart-flight-item glass-card mb-3 p-3" id="smart-card-${idx}">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
                   <span class="airline-badge font-bold">${escapeHtml(f.airlineCode || '✈️')}</span>
                   <input type="text" class="form-control form-control-sm font-bold text-cyan" style="width: 90px; text-transform: uppercase;" value="${escapeHtml(f.flightNumber)}" onchange="window.app.updateExtractedFlight(${idx}, 'flightNumber', this.value, '${safeCid}')" placeholder="Flight #">
                   <input type="date" class="form-control form-control-sm text-xs" style="width: 130px;" value="${escapeHtml(f.date)}" onchange="window.app.updateExtractedFlight(${idx}, 'date', this.value, '${safeCid}')">
+                  ${f.source === 'barcode' ? `<span class="barcode-decoded-pill" title="Decoded locally from boarding pass barcode">🏁 ${escapeHtml(f.barcodeFormat || 'Barcode')}</span>` : ''}
+                  ${f.dateYearInferred ? `<span class="barcode-year-hint" title="Barcode only encodes day-of-year; verify year for older passes">📅 Check year</span>` : ''}
                 </div>
                 <div class="flex items-center gap-1">
                   <button type="button" class="btn btn-secondary btn-xs" onclick="window.app.toggleEditExtractedFlight(${idx})" title="Edit Details">✏️ Edit</button>
@@ -1792,6 +2039,9 @@ class SkyLogApp {
     // Import flights into persistent FlightStore
     const count = this.smartIngest.importFlights(this.currentSmartExtracted);
     
+    // Stop live barcode scanner if still running
+    this.stopBarcodeScanner();
+
     // Close modal if open
     this.closeModal('smart-ingest-modal');
     
