@@ -1923,11 +1923,39 @@ class SkyLogApp {
       }
     }
 
-    // 3. Re-render Account modal live if currently open
+    // 3. Toggle dismissible top cloud-sync crumb (only when Firebase is ready, signed out, not share mode, and not skipped)
+    this.updateCloudSyncCrumb(state);
+
+    // 4. Re-render Account modal live if currently open
     const modal = document.getElementById('account-modal');
     if (modal && modal.classList.contains('active')) {
       this.renderAccountModal(state);
     }
+  }
+
+  updateCloudSyncCrumb(state) {
+    const crumb = document.getElementById('cloud-sync-crumb');
+    if (!crumb) return;
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem('airplanemode_cloud_crumb_dismissed') === '1';
+    } catch (e) {}
+
+    const shouldShow = Boolean(
+      state.configured &&
+      !state.user &&
+      !this.isReadOnlyShareMode &&
+      !dismissed
+    );
+    crumb.style.display = shouldShow ? 'flex' : 'none';
+  }
+
+  dismissCloudSyncCrumb() {
+    try {
+      localStorage.setItem('airplanemode_cloud_crumb_dismissed', '1');
+    } catch (e) {}
+    const crumb = document.getElementById('cloud-sync-crumb');
+    if (crumb) crumb.style.display = 'none';
   }
 
   renderAccountModal(state) {
