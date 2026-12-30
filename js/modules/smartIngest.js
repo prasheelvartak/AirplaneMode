@@ -30,6 +30,17 @@ export class SmartIngestEngine {
     return this.geminiApiKey || localStorage.getItem('airplanemode_gemini_key') || '';
   }
 
+  async _getExtractHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    try {
+      const token = await this.app?.cloudSync?.getIdToken?.();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+    } catch (e) {}
+    return headers;
+  }
+
   /**
    * Parse Raw Pasted Text / Email confirmation
    */
@@ -38,6 +49,26 @@ export class SmartIngestEngine {
       throw new Error('Please paste your flight confirmation or booking email text.');
     }
 
+    // 1. Try authenticated Vercel Serverless Function /api/extract first
+    try {
+      const headers = await this._getExtractHeaders();
+      const srvRes = await fetch('/api/extract', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ text: rawText })
+      });
+      if (srvRes.ok) {
+        const data = await srvRes.json();
+        if (data.flights && data.flights.length > 0) {
+          return this.normalizeExtractedFlights(data.flights);
+        }
+      } else if (srvRes.status === 429) {
+        const errData = await srvRes.json().catch(() => ({}));
+        console.warn('Server AI rate limit reached, falling back locally:', errData.message);
+      }
+    } catch (e) {}
+
+    // 2. Try user's optional client Gemini key
     const key = this.getApiKey();
     if (key) {
       try {
@@ -46,9 +77,10 @@ export class SmartIngestEngine {
         console.warn('Gemini AI parse failed, falling back to heuristic regex parser:', err);
         return this.parseWithHeuristics(rawText);
       }
-    } else {
-      return this.parseWithHeuristics(rawText);
     }
+
+    // 3. Local zero-key heuristic regex parser
+    return this.parseWithHeuristics(rawText);
   }
 
   /**
@@ -61,11 +93,12 @@ export class SmartIngestEngine {
         const base64Data = reader.result;
         const mime = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
 
-        // 1. Try Vercel Serverless Function /api/extract first
+        // 1. Try authenticated Vercel Serverless Function /api/extract first
         try {
+          const headers = await this._getExtractHeaders();
           const srvRes = await fetch('/api/extract', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({ imageBase64: base64Data, mimeType: mime })
           });
           if (srvRes.ok) {
@@ -74,6 +107,9 @@ export class SmartIngestEngine {
               resolve(this.normalizeExtractedFlights(data.flights));
               return;
             }
+          } else if (srvRes.status === 429) {
+            const errData = await srvRes.json().catch(() => ({}));
+            console.warn('Server AI rate limit reached, falling back locally:', errData.message);
           }
         } catch (e) {
           // Server endpoint not available, fallback to client-side
@@ -119,53 +155,48 @@ export class SmartIngestEngine {
 
   /**
    * Parse an uploaded PDF file (E-ticket / Boarding pass)
+   * Sends native application/pdf base64 to Gemini (handles compressed PDFs),
+   * falling back to ArrayBuffer ASCII extraction + heuristics when offline.
    */
   async parsePdfFile(file) {
-    return new Promise((resolve, reject) => {
+    const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = async () => {
-        const textContent = reader.result;
-        const cleanText = textContent.replace(/[^\x20-\x7E\n\r]/g, ' ');
-
-        // 1. Try Vercel Serverless Function
-        try {
-          const srvRes = await fetch('/api/extract', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: cleanText })
-          });
-          if (srvRes.ok) {
-            const data = await srvRes.json();
-            if (data.flights && data.flights.length > 0) {
-              resolve(this.normalizeExtractedFlights(data.flights));
-              return;
-            }
-          }
-        } catch (e) {}
-
-        // 2. Try User's Client Gemini Key
-        const key = this.getApiKey();
-        if (key) {
-          try {
-            const flights = await this.parseWithGeminiAI(cleanText, null);
-            resolve(flights);
-            return;
-          } catch (e) {
-            resolve(this.parseWithHeuristics(cleanText));
-            return;
-          }
-        }
-
-        // 3. Fast Heuristic Parser
-        try {
-          resolve(this.parseWithHeuristics(cleanText));
-        } catch (err) {
-          reject(err);
-        }
-      };
+      reader.onload = () => resolve(reader.result);
       reader.onerror = () => reject(new Error('Failed to read PDF file.'));
-      reader.readAsBinaryString(file);
+      reader.readAsDataURL(file);
     });
+
+    // 1. Try authenticated Vercel Serverless Function with native PDF payload
+    try {
+      const headers = await this._getExtractHeaders();
+      const srvRes = await fetch('/api/extract', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ fileBase64: dataUrl, mimeType: 'application/pdf' })
+      });
+      if (srvRes.ok) {
+        const data = await srvRes.json();
+        if (data.flights && data.flights.length > 0) {
+          return this.normalizeExtractedFlights(data.flights);
+        }
+      }
+    } catch (e) {}
+
+    // 2. Try User's Client-Side Gemini Key with native PDF payload
+    const key = this.getApiKey();
+    if (key) {
+      try {
+        return await this.parseWithGeminiAI(null, { mimeType: 'application/pdf', dataUrl });
+      } catch (e) {
+        console.warn('Client Gemini PDF parse failed, falling back to local text heuristics:', e);
+      }
+    }
+
+    // 3. Fallback: safe ArrayBuffer ASCII text extraction + heuristic parser
+    const buf = await file.arrayBuffer();
+    const decoded = new TextDecoder('latin1').decode(new Uint8Array(buf));
+    const cleanText = decoded.replace(/[^\x20-\x7E\n\r]/g, ' ');
+    return this.parseWithHeuristics(cleanText);
   }
 
   /**

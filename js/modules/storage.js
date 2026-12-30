@@ -13,8 +13,7 @@ export class FlightStore {
     this.listeners = [];
     this.settings = {
       distanceUnit: 'km', // 'km' or 'mi'
-      theme: 'dark',
-      mapStyle: 'dark' // 'dark' or 'satellite'
+      theme: 'dark'
     };
     this.init();
   }

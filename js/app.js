@@ -5,6 +5,7 @@ import { FlightLogManager } from './modules/flights.js';
 import { AircraftRegistryView } from './modules/aircraftView.js';
 import { SmartIngestEngine } from './modules/smartIngest.js';
 import { CloudSyncService, normalizeSlug } from './modules/cloudSync.js';
+import { escapeHtml, escapeJsAttr, sanitizeColor } from './modules/sanitize.js';
 import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
 import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from './data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from './data/aircraft.js';
@@ -186,13 +187,6 @@ class SkyLogApp {
     });
   }
 
-  setMapBasemap(basemap) {
-    this.map.setBasemap(basemap);
-    document.querySelectorAll('.basemap-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.basemap === basemap);
-    });
-  }
-
   toggleMobileMapControls(forceState) {
     const overlay = document.getElementById('map-control-overlay');
     if (!overlay) return;
@@ -225,7 +219,7 @@ class SkyLogApp {
 
     let html = `<option value="all">✈️ All Airlines (${flights.length} Flights)</option>`;
     for (const a of sortedAirlines) {
-      html += `<option value="${a.code}">${a.name} (${a.count} flights)</option>`;
+      html += `<option value="${escapeHtml(a.code)}">${escapeHtml(a.name)} (${a.count} flights)</option>`;
     }
 
     select.innerHTML = html;
@@ -358,13 +352,14 @@ class SkyLogApp {
         airlinesContainer.innerHTML = stats.topAirlines.slice(0, 7).map((al, idx) => {
           const pct = ((al.count / stats.totalFlights) * 100).toFixed(1);
           const barWidth = Math.max((al.count / maxCount) * 100, 4);
+          const safeColor = sanitizeColor(al.color);
           return `
             <div class="stat-bar-row">
               <div class="bar-header">
                 <div class="carrier-name-cell">
                   <span class="rank-num">#${idx + 1}</span>
-                  <span class="carrier-code-pill" style="background-color: ${al.color}22; color: ${al.color}; border-color: ${al.color}44">${al.code}</span>
-                  <span class="carrier-title">${al.name}</span>
+                  <span class="carrier-code-pill" style="background-color: ${safeColor}22; color: ${safeColor}; border-color: ${safeColor}44">${escapeHtml(al.code)}</span>
+                  <span class="carrier-title">${escapeHtml(al.name)}</span>
                 </div>
                 <div class="bar-values">
                   <strong>${al.count} flights</strong>
@@ -372,7 +367,7 @@ class SkyLogApp {
                 </div>
               </div>
               <div class="progress-track">
-                <div class="progress-fill" style="width: ${barWidth}%; background-color: ${al.color}"></div>
+                <div class="progress-fill" style="width: ${barWidth}%; background-color: ${safeColor}"></div>
               </div>
               <div class="bar-sub">${al.distanceKm.toLocaleString()} km flown</div>
             </div>
@@ -389,16 +384,16 @@ class SkyLogApp {
       } else {
         pairsContainer.innerHTML = stats.topPairs.slice(0, 6).map((p, idx) => {
           return `
-            <div class="pair-stat-card" onclick="window.app.filterByPair('${p.from}', '${p.to}')">
+            <div class="pair-stat-card" onclick="window.app.filterByPair('${escapeJsAttr(p.from)}', '${escapeJsAttr(p.to)}')">
               <div class="pair-header">
                 <span class="rank-badge">#${idx + 1}</span>
-                <span class="pair-title">${p.fromAirport?.city || p.from} ⇄ ${p.toAirport?.city || p.to}</span>
+                <span class="pair-title">${escapeHtml(p.fromAirport?.city || p.from)} ⇄ ${escapeHtml(p.toAirport?.city || p.to)}</span>
                 <span class="pair-count-badge">${p.count} flights</span>
               </div>
               <div class="pair-codes">
-                <span class="code-box">${p.from}</span>
+                <span class="code-box">${escapeHtml(p.from)}</span>
                 <span class="arrow-bidir">⇄</span>
-                <span class="code-box">${p.to}</span>
+                <span class="code-box">${escapeHtml(p.to)}</span>
               </div>
               <div class="pair-meta">
                 <span>Dist: ${p.distanceKm.toLocaleString()} km</span>
@@ -418,12 +413,12 @@ class SkyLogApp {
       } else {
         airportsContainer.innerHTML = stats.topAirports.slice(0, 8).map((ap, idx) => {
           return `
-            <div class="airport-stat-row" onclick="window.app.zoomMapTo('${ap.code}')">
+            <div class="airport-stat-row" onclick="window.app.zoomMapTo('${escapeJsAttr(ap.code)}')">
               <div class="ap-rank">#${idx + 1}</div>
-              <div class="ap-code-box">${ap.code}</div>
+              <div class="ap-code-box">${escapeHtml(ap.code)}</div>
               <div class="ap-info">
-                <strong>${ap.city}</strong>
-                <small>${ap.name} • ${ap.country}</small>
+                <strong>${escapeHtml(ap.city)}</strong>
+                <small>${escapeHtml(ap.name)} • ${escapeHtml(ap.country)}</small>
               </div>
               <div class="ap-stats-right">
                 <span class="total-ops">${ap.total}</span>
@@ -467,7 +462,7 @@ class SkyLogApp {
       topModelsContainer.innerHTML = stats.topAircraft.slice(0, 6).map((m, idx) => `
         <div class="model-stat-pill">
           <span class="m-rank">#${idx + 1}</span>
-          <span class="m-name">${m.name}</span>
+          <span class="m-name">${escapeHtml(m.name)}</span>
           <span class="m-count">${m.count}x</span>
         </div>
       `).join('');
@@ -566,33 +561,34 @@ class SkyLogApp {
     if (!modal || !content) return;
 
     const airlineInfo = AIRLINES[flight.airlineCode];
-    const airlineColor = airlineInfo ? airlineInfo.color : '#38bdf8';
+    const airlineColor = sanitizeColor(airlineInfo ? airlineInfo.color : '#38bdf8');
     const acInfo = getAircraftInfo(flight.aircraftRaw);
+    const safeId = escapeJsAttr(flight.id);
 
     content.innerHTML = `
       <div class="boarding-pass-card">
         <div class="pass-header" style="border-top-color: ${airlineColor}">
           <div class="pass-airline">
-            <span class="pass-carrier-logo" style="background-color: ${airlineColor}">${flight.airlineCode || "✈"}</span>
+            <span class="pass-carrier-logo" style="background-color: ${airlineColor}">${escapeHtml(flight.airlineCode || "✈")}</span>
             <div class="pass-carrier-names">
-              <h3>${flight.airlineRaw || "Airlines"}</h3>
-              <span>Flight ${flight.flightNumber}</span>
+              <h3>${escapeHtml(flight.airlineRaw || "Airlines")}</h3>
+              <span>Flight ${escapeHtml(flight.flightNumber)}</span>
             </div>
           </div>
           <div class="pass-class-badge class-${flight.flightClass === 4 ? 'first' : flight.flightClass === 3 ? 'biz' : flight.flightClass === 2 ? 'prem' : 'eco'}">
-            ${flight.flightClassLabel || FLIGHT_CLASSES[flight.flightClass] || 'Economy'}
+            ${escapeHtml(flight.flightClassLabel || FLIGHT_CLASSES[flight.flightClass] || 'Economy')}
           </div>
         </div>
 
         <div class="pass-route-body">
           <div class="pass-route-station origin">
-            <span class="station-code">${flight.fromCode}</span>
-            <span class="station-city">${flight.fromAirport?.city || flight.fromRaw}</span>
-            <span class="station-time">${flight.depTime || "—"}</span>
+            <span class="station-code">${escapeHtml(flight.fromCode)}</span>
+            <span class="station-city">${escapeHtml(flight.fromAirport?.city || flight.fromRaw)}</span>
+            <span class="station-time">${escapeHtml(flight.depTime || "—")}</span>
           </div>
 
           <div class="pass-route-middle">
-            <div class="pass-duration-tag">⏳ ${flight.durationRaw || formatMinutes(flight.durationMinutes)}</div>
+            <div class="pass-duration-tag">⏳ ${escapeHtml(flight.durationRaw || formatMinutes(flight.durationMinutes))}</div>
             <div class="flight-flightline">
               <span class="dot-start"></span>
               <span class="flight-line"></span>
@@ -603,32 +599,32 @@ class SkyLogApp {
           </div>
 
           <div class="pass-route-station dest">
-            <span class="station-code">${flight.toCode}</span>
-            <span class="station-city">${flight.toAirport?.city || flight.toRaw}</span>
-            <span class="station-time">${flight.arrTime || "—"}</span>
+            <span class="station-code">${escapeHtml(flight.toCode)}</span>
+            <span class="station-city">${escapeHtml(flight.toAirport?.city || flight.toRaw)}</span>
+            <span class="station-time">${escapeHtml(flight.arrTime || "—")}</span>
           </div>
         </div>
 
         <div class="pass-details-grid">
           <div class="pass-grid-item">
             <span class="p-k">Date</span>
-            <span class="p-v">${flight.date}</span>
+            <span class="p-v">${escapeHtml(flight.date)}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Seat</span>
-            <span class="p-v highlight">${flight.seatNumber ? `${flight.seatNumber} (${flight.seatTypeLabel || SEAT_TYPES[flight.seatType] || ''})` : 'Unassigned'}</span>
+            <span class="p-v highlight">${flight.seatNumber ? `${escapeHtml(flight.seatNumber)} (${escapeHtml(flight.seatTypeLabel || SEAT_TYPES[flight.seatType] || '')})` : 'Unassigned'}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Aircraft</span>
-            <span class="p-v">${acInfo.name}</span>
+            <span class="p-v">${escapeHtml(acInfo.name)}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Tail Number</span>
-            <span class="p-v">${flight.registration ? `<strong class="text-cyan cursor-pointer" onclick="window.app.showRegistrationDetail('${flight.registration}')">${flight.registration}</strong>` : '—'}</span>
+            <span class="p-v">${flight.registration ? `<strong class="text-cyan cursor-pointer" onclick="window.app.showRegistrationDetail('${escapeJsAttr(flight.registration)}')">${escapeHtml(flight.registration)}</strong>` : '—'}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Purpose</span>
-            <span class="p-v">${flight.flightReasonLabel || FLIGHT_REASONS[flight.flightReason] || 'Leisure'}</span>
+            <span class="p-v">${escapeHtml(flight.flightReasonLabel || FLIGHT_REASONS[flight.flightReason] || 'Leisure')}</span>
           </div>
           <div class="pass-grid-item">
             <span class="p-k">Status</span>
@@ -639,7 +635,7 @@ class SkyLogApp {
         ${flight.note ? `
           <div class="pass-note-box">
             <span class="note-box-title">📝 Personal Note & Memory</span>
-            <p class="note-box-text">${flight.note}</p>
+            <p class="note-box-text">${escapeHtml(flight.note)}</p>
           </div>
         ` : ''}
 
@@ -649,8 +645,8 @@ class SkyLogApp {
           </div>
           ${this.isReadOnlyShareMode ? '' : `
             <div class="pass-actions">
-              <button class="btn btn-secondary btn-sm" onclick="window.app.openEditFlightModal('${flight.id}')">✏️ Edit Flight</button>
-              <button class="btn btn-danger btn-sm" onclick="window.app.confirmDeleteFlight('${flight.id}')">🗑️ Delete</button>
+              <button class="btn btn-secondary btn-sm" onclick="window.app.openEditFlightModal('${safeId}')">✏️ Edit Flight</button>
+              <button class="btn btn-danger btn-sm" onclick="window.app.confirmDeleteFlight('${safeId}')">🗑️ Delete</button>
             </div>
           `}
         </div>
@@ -682,9 +678,9 @@ class SkyLogApp {
       <div class="reg-modal-card">
         <div class="reg-modal-header">
           <div>
-            <span class="reg-code-title">${reg}</span>
-            <h3>${meta.model}</h3>
-            <p>${meta.airline}</p>
+            <span class="reg-code-title">${escapeHtml(reg)}</span>
+            <h3>${escapeHtml(meta.model)}</h3>
+            <p>${escapeHtml(meta.airline)}</p>
           </div>
           <div class="reg-flights-badge">
             <span class="bf-val">${flightsOnTail.length}</span>
@@ -695,19 +691,19 @@ class SkyLogApp {
         <div class="reg-specs-grid">
           <div class="rs-cell">
             <span class="rs-k">Aircraft Age</span>
-            <span class="rs-v">${meta.ageYears !== "N/A" ? `${meta.ageYears} years` : "—"}</span>
+            <span class="rs-v">${meta.ageYears !== "N/A" ? `${escapeHtml(meta.ageYears)} years` : "—"}</span>
           </div>
           <div class="rs-cell">
             <span class="rs-k">Manufacturer Serial (MSN)</span>
-            <span class="rs-v">${meta.msn}</span>
+            <span class="rs-v">${escapeHtml(meta.msn)}</span>
           </div>
           <div class="rs-cell">
             <span class="rs-k">First Delivery</span>
-            <span class="rs-v">${meta.deliveryDate}</span>
+            <span class="rs-v">${escapeHtml(meta.deliveryDate)}</span>
           </div>
           <div class="rs-cell">
             <span class="rs-k">Cabin Configuration</span>
-            <span class="rs-v">${meta.config}</span>
+            <span class="rs-v">${escapeHtml(meta.config)}</span>
           </div>
           <div class="rs-cell">
             <span class="rs-k">Total Distance Flown</span>
@@ -716,7 +712,7 @@ class SkyLogApp {
         </div>
 
         <div class="reg-flight-history mt-4">
-          <h4>Flights Flown on ${reg}:</h4>
+          <h4>Flights Flown on ${escapeHtml(reg)}:</h4>
           <div class="reg-flight-table-wrap">
             <table class="flight-table sub-table">
               <thead>
@@ -731,11 +727,11 @@ class SkyLogApp {
               <tbody>
                 ${flightsOnTail.map(f => `
                   <tr>
-                    <td>${f.date}</td>
-                    <td><strong>${f.flightNumber}</strong></td>
-                    <td>${f.fromCode} ➔ ${f.toCode}</td>
-                    <td>${f.durationRaw}</td>
-                    <td><small>${f.note || '—'}</small></td>
+                    <td>${escapeHtml(f.date)}</td>
+                    <td><strong>${escapeHtml(f.flightNumber)}</strong></td>
+                    <td>${escapeHtml(f.fromCode)} ➔ ${escapeHtml(f.toCode)}</td>
+                    <td>${escapeHtml(f.durationRaw)}</td>
+                    <td><small>${escapeHtml(f.note || '—')}</small></td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -1551,7 +1547,7 @@ class SkyLogApp {
             </div>
           `;
         } else {
-          resultsContainer.innerHTML = `<div class="alert alert-danger">⚠️ ${err.message}</div>`;
+          resultsContainer.innerHTML = `<div class="alert alert-danger">⚠️ ${escapeHtml(err.message)}</div>`;
         }
       }
     } finally {
@@ -1599,11 +1595,11 @@ class SkyLogApp {
                 <input type="password" id="inline-gemini-key-modal" class="form-control form-control-sm" placeholder="AIzaSy...">
                 <button class="btn btn-primary btn-sm" onclick="window.app.saveInlineGeminiKey('modal')">Save & Extract</button>
               </div>
-              <small class="text-muted text-xs mt-2 block">Get a free key in 10s from <a href="https://aistudio.google.com/apikey" target="_blank" class="text-cyan underline font-semibold">Google AI Studio</a>. Saved locally in your browser.</small>
+              <small class="text-muted text-xs mt-2 block">Get a free key in 10s from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-cyan underline font-semibold">Google AI Studio</a>. Saved locally in your browser.</small>
             </div>
           `;
         } else {
-          resultsContainer.innerHTML = `<div class="alert alert-danger">⚠️ ${err.message}</div>`;
+          resultsContainer.innerHTML = `<div class="alert alert-danger">⚠️ ${escapeHtml(err.message)}</div>`;
         }
       }
     } finally {
@@ -1633,6 +1629,7 @@ class SkyLogApp {
     }
 
     this.currentSmartExtracted = flights;
+    const safeCid = escapeJsAttr(containerId);
 
     container.innerHTML = `
       <div class="smart-results-card">
@@ -1641,7 +1638,7 @@ class SkyLogApp {
             <h4 class="text-white font-bold">🎉 Extracted ${flights.length} Flight${flights.length > 1 ? 's' : ''}</h4>
             <small class="text-muted text-xs">Review or tap ✏️ to edit details before adding to logbook</small>
           </div>
-          <button class="btn btn-primary btn-sm" onclick="window.app.confirmAllSmartFlights('${containerId}')">
+          <button class="btn btn-primary btn-sm" onclick="window.app.confirmAllSmartFlights('${safeCid}')">
             ✅ Add ${flights.length} Flight${flights.length > 1 ? 's' : ''} to Logbook
           </button>
         </div>
@@ -1651,13 +1648,13 @@ class SkyLogApp {
             <div class="smart-flight-item glass-card mb-3 p-3" id="smart-card-${idx}">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
-                  <span class="airline-badge font-bold">${f.airlineCode || '✈️'}</span>
-                  <input type="text" class="form-control form-control-sm font-bold text-cyan" style="width: 90px; text-transform: uppercase;" value="${f.flightNumber}" onchange="window.app.updateExtractedFlight(${idx}, 'flightNumber', this.value, '${containerId}')" placeholder="Flight #">
-                  <input type="date" class="form-control form-control-sm text-xs" style="width: 130px;" value="${f.date}" onchange="window.app.updateExtractedFlight(${idx}, 'date', this.value, '${containerId}')">
+                  <span class="airline-badge font-bold">${escapeHtml(f.airlineCode || '✈️')}</span>
+                  <input type="text" class="form-control form-control-sm font-bold text-cyan" style="width: 90px; text-transform: uppercase;" value="${escapeHtml(f.flightNumber)}" onchange="window.app.updateExtractedFlight(${idx}, 'flightNumber', this.value, '${safeCid}')" placeholder="Flight #">
+                  <input type="date" class="form-control form-control-sm text-xs" style="width: 130px;" value="${escapeHtml(f.date)}" onchange="window.app.updateExtractedFlight(${idx}, 'date', this.value, '${safeCid}')">
                 </div>
                 <div class="flex items-center gap-1">
                   <button type="button" class="btn btn-secondary btn-xs" onclick="window.app.toggleEditExtractedFlight(${idx})" title="Edit Details">✏️ Edit</button>
-                  <button type="button" class="btn btn-danger btn-xs" onclick="window.app.removeExtractedFlight(${idx}, '${containerId}')" title="Remove Segment">🗑️</button>
+                  <button type="button" class="btn btn-danger btn-xs" onclick="window.app.removeExtractedFlight(${idx}, '${safeCid}')" title="Remove Segment">🗑️</button>
                 </div>
               </div>
 
@@ -1665,21 +1662,21 @@ class SkyLogApp {
               <div class="smart-route-row flex items-center gap-2 my-2 flex-wrap">
                 <div class="flex items-center gap-1">
                   <label class="text-xs text-muted">From:</label>
-                  <input type="text" maxlength="3" class="form-control form-control-sm text-center font-bold font-mono text-cyan" style="width: 60px; text-transform: uppercase;" value="${f.fromCode}" onchange="window.app.updateExtractedFlight(${idx}, 'fromCode', this.value, '${containerId}')">
+                  <input type="text" maxlength="3" class="form-control form-control-sm text-center font-bold font-mono text-cyan" style="width: 60px; text-transform: uppercase;" value="${escapeHtml(f.fromCode)}" onchange="window.app.updateExtractedFlight(${idx}, 'fromCode', this.value, '${safeCid}')">
                 </div>
                 <span class="route-arrow text-amber">➔</span>
                 <div class="flex items-center gap-1">
                   <label class="text-xs text-muted">To:</label>
-                  <input type="text" maxlength="3" class="form-control form-control-sm text-center font-bold font-mono text-cyan" style="width: 60px; text-transform: uppercase;" value="${f.toCode}" onchange="window.app.updateExtractedFlight(${idx}, 'toCode', this.value, '${containerId}')">
+                  <input type="text" maxlength="3" class="form-control form-control-sm text-center font-bold font-mono text-cyan" style="width: 60px; text-transform: uppercase;" value="${escapeHtml(f.toCode)}" onchange="window.app.updateExtractedFlight(${idx}, 'toCode', this.value, '${safeCid}')">
                 </div>
-                <span class="text-xs text-muted">(${f.distanceKm.toLocaleString()} km)</span>
+                <span class="text-xs text-muted">(${(f.distanceKm || 0).toLocaleString()} km)</span>
               </div>
 
               <!-- Quick Info Badge Row -->
               <div class="flex items-center justify-between text-xs text-muted mt-1 flex-wrap gap-2">
-                <span>⏱️ ${f.depTime || '—'} ➔ ${f.arrTime || '—'}</span>
-                <span>💺 Seat: <strong>${f.seatNumber || '—'}</strong></span>
-                <span>🛩️ ${f.aircraftRaw || 'Airbus/Boeing'}</span>
+                <span>⏱️ ${escapeHtml(f.depTime || '—')} ➔ ${escapeHtml(f.arrTime || '—')}</span>
+                <span>💺 Seat: <strong>${escapeHtml(f.seatNumber || '—')}</strong></span>
+                <span>🛩️ ${escapeHtml(f.aircraftRaw || 'Airbus/Boeing')}</span>
               </div>
 
               <!-- Collapsible Full Detail Editor -->
@@ -1687,19 +1684,19 @@ class SkyLogApp {
                 <div class="grid grid-cols-2 gap-2 text-xs">
                   <div>
                     <label class="text-muted block mb-1">Departure Time</label>
-                    <input type="text" class="form-control form-control-sm" value="${f.depTime || '10:00:00'}" placeholder="HH:MM:SS" onchange="window.app.updateExtractedFlight(${idx}, 'depTime', this.value, '${containerId}')">
+                    <input type="text" class="form-control form-control-sm" value="${escapeHtml(f.depTime || '10:00:00')}" placeholder="HH:MM:SS" onchange="window.app.updateExtractedFlight(${idx}, 'depTime', this.value, '${safeCid}')">
                   </div>
                   <div>
                     <label class="text-muted block mb-1">Arrival Time</label>
-                    <input type="text" class="form-control form-control-sm" value="${f.arrTime || '18:00:00'}" placeholder="HH:MM:SS" onchange="window.app.updateExtractedFlight(${idx}, 'arrTime', this.value, '${containerId}')">
+                    <input type="text" class="form-control form-control-sm" value="${escapeHtml(f.arrTime || '18:00:00')}" placeholder="HH:MM:SS" onchange="window.app.updateExtractedFlight(${idx}, 'arrTime', this.value, '${safeCid}')">
                   </div>
                   <div>
                     <label class="text-muted block mb-1">Seat Number</label>
-                    <input type="text" class="form-control form-control-sm" value="${f.seatNumber || ''}" placeholder="e.g. 14B" onchange="window.app.updateExtractedFlight(${idx}, 'seatNumber', this.value, '${containerId}')">
+                    <input type="text" class="form-control form-control-sm" value="${escapeHtml(f.seatNumber || '')}" placeholder="e.g. 14B" onchange="window.app.updateExtractedFlight(${idx}, 'seatNumber', this.value, '${safeCid}')">
                   </div>
                   <div>
                     <label class="text-muted block mb-1">Cabin Class</label>
-                    <select class="form-control form-control-sm" onchange="window.app.updateExtractedFlight(${idx}, 'flightClass', parseInt(this.value), '${containerId}')">
+                    <select class="form-control form-control-sm" onchange="window.app.updateExtractedFlight(${idx}, 'flightClass', parseInt(this.value), '${safeCid}')">
                       <option value="1" ${f.flightClass === 1 ? 'selected' : ''}>Economy</option>
                       <option value="2" ${f.flightClass === 2 ? 'selected' : ''}>Premium Economy</option>
                       <option value="3" ${f.flightClass === 3 ? 'selected' : ''}>Business Class</option>
