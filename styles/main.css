@@ -3044,8 +3044,15 @@ html, body {
     flex: 0 0 auto;
   }
 
-  .header-actions .btn-secondary {
+  .header-actions .btn-secondary:not(.account-header-btn) {
     display: none !important;
+  }
+
+  .header-actions .account-header-btn {
+    display: inline-flex !important;
+    padding: 4px 8px;
+    height: 30px;
+    font-size: 0.78rem;
   }
 
   .header-actions .btn-primary {
