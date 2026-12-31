@@ -9,7 +9,7 @@ import { escapeHtml, escapeJsAttr, sanitizeColor } from './modules/sanitize.js';
 import { decodeBoardingPassFromCanvas, warmupBarcodeScanner } from './modules/bcbp.js';
 import { FlightRecapController } from './modules/recap.js';
 import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
-import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from './data/airports.js';
+import { AIRPORTS, getAirport, calculateDistance, extractAirportCode, searchAirports, hydrateFlightAirports } from './data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from './data/aircraft.js';
 import { lookupFlightSchedule } from './data/flightSchedules.js';
 
@@ -146,9 +146,10 @@ class SkyLogApp {
         this.applyReadOnlyShareChrome(true, `⚠️ ${result.error}`);
         this.onDataUpdated([], this.store.getSettings());
       } else {
-        this.sharedDashboard = result;
+        const healedFlights = (result.flights || []).map(f => hydrateFlightAirports(f).flight);
+        this.sharedDashboard = { ...result, flights: healedFlights };
         this.applyReadOnlyShareChrome(true, `🌐 Viewing ${result.displayName} (Read-Only)`);
-        this.onDataUpdated(result.flights, this.store.getSettings());
+        this.onDataUpdated(healedFlights, this.store.getSettings());
         setTimeout(() => this.map.fitAll(), 250);
         if (recapParam) {
           setTimeout(() => this.openRecapModal(recapParam), 350);
@@ -1087,9 +1088,9 @@ class SkyLogApp {
     const toCode = extractAirportCode(document.getElementById('flight-to-input').value);
     const previewEl = document.getElementById('form-dist-preview');
 
-    if (fromCode && toCode && AIRPORTS[fromCode] && AIRPORTS[toCode]) {
-      const ap1 = AIRPORTS[fromCode];
-      const ap2 = AIRPORTS[toCode];
+    const ap1 = fromCode ? getAirport(fromCode) : null;
+    const ap2 = toCode ? getAirport(toCode) : null;
+    if (ap1 && ap2 && (ap1.lat || ap1.lon) && (ap2.lat || ap2.lon)) {
       const dist = calculateDistance(ap1.lat, ap1.lon, ap2.lat, ap2.lon);
       if (previewEl) {
         previewEl.innerHTML = `✈️ Estimated Distance: <strong>${dist.km.toLocaleString()} km</strong> (${dist.mi.toLocaleString()} mi)`;
@@ -1106,30 +1107,24 @@ class SkyLogApp {
     if (!input || !suggestions) return;
 
     input.addEventListener('input', () => {
-      const q = input.value.toLowerCase().trim();
+      const q = input.value.trim();
       if (q.length < 1) {
         suggestions.innerHTML = '';
         suggestions.classList.remove('active');
         return;
       }
 
-      const matches = Object.entries(AIRPORTS).filter(([iata, ap]) => {
-        return iata.toLowerCase().includes(q) ||
-               ap.city.toLowerCase().includes(q) ||
-               ap.name.toLowerCase().includes(q) ||
-               ap.country.toLowerCase().includes(q) ||
-               ap.icao.toLowerCase().includes(q);
-      }).slice(0, 7);
+      const matches = searchAirports(q, 8);
 
       if (matches.length === 0) {
         suggestions.innerHTML = '<div class="sugg-item empty">No matching airport found</div>';
       } else {
         suggestions.innerHTML = matches.map(([iata, ap]) => `
-          <div class="sugg-item" data-code="${iata}">
-            <span class="sugg-code">${iata}</span>
+          <div class="sugg-item" data-code="${escapeHtml(iata)}">
+            <span class="sugg-code">${escapeHtml(iata)}</span>
             <div class="sugg-meta">
-              <strong>${ap.city}</strong>
-              <small>${ap.name} • ${ap.country}</small>
+              <strong>${escapeHtml(ap.city)}</strong>
+              <small>${escapeHtml(ap.name)} • ${escapeHtml(ap.country)}</small>
             </div>
           </div>
         `).join('');

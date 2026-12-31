@@ -105,8 +105,12 @@ export function computeRecapData(allFlights = [], selectedYear = 'all', displayN
       monthlyCounts[dt.getMonth()]++;
     }
 
-    const fromAp = f.fromAirport?.lat ? f.fromAirport : getAirport(f.fromCode);
-    const toAp = f.toAirport?.lat ? f.toAirport : getAirport(f.toCode);
+    const fromAp = (f.fromAirport && (f.fromAirport.lat || f.fromAirport.lon) && f.fromAirport.country && f.fromAirport.country !== 'Unknown')
+      ? f.fromAirport
+      : getAirport(f.fromCode);
+    const toAp = (f.toAirport && (f.toAirport.lat || f.toAirport.lon) && f.toAirport.country && f.toAirport.country !== 'Unknown')
+      ? f.toAirport
+      : getAirport(f.toCode);
 
     for (const [code, ap] of [[f.fromCode, fromAp], [f.toCode, toAp]]) {
       if (!code) continue;
@@ -115,8 +119,8 @@ export function computeRecapData(allFlights = [], selectedYear = 'all', displayN
         airportsVisitedMap.set(up, {
           code: up,
           city: ap?.city || up,
-          country: ap?.country || '',
-          countryCode: ap?.countryCode || '',
+          country: (ap?.country && ap.country !== 'Unknown') ? ap.country : '',
+          countryCode: (ap?.countryCode && ap.countryCode !== '??') ? ap.countryCode : '',
           lat: ap?.lat || 0,
           lon: ap?.lon || 0,
           visits: 0,
@@ -125,7 +129,7 @@ export function computeRecapData(allFlights = [], selectedYear = 'all', displayN
       }
       airportsVisitedMap.get(up).visits++;
 
-      if (ap?.country) {
+      if (ap?.country && ap.country !== 'Unknown') {
         if (!countriesMap.has(ap.country)) {
           countriesMap.set(ap.country, {
             country: ap.country,

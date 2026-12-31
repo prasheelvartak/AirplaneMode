@@ -3,6 +3,7 @@
  */
 import { SAMPLE_CSV } from '../data/sampleFlights.js';
 import { parseFlightradarCSV } from './parser.js';
+import { hydrateFlightAirports } from '../data/airports.js';
 
 const STORAGE_KEY = 'airplanemode_flights_v1';
 const SETTINGS_KEY = 'airplanemode_settings_v1';
@@ -19,6 +20,16 @@ export class FlightStore {
     this.init();
   }
 
+  _hydrateList(list) {
+    let anyChanged = false;
+    const hydrated = (list || []).map(f => {
+      const { flight, changed } = hydrateFlightAirports(f);
+      if (changed) anyChanged = true;
+      return flight;
+    });
+    return { flights: hydrated, anyChanged };
+  }
+
   init() {
     // Load settings
     try {
@@ -30,11 +41,16 @@ export class FlightStore {
       console.warn('Could not load settings from storage', e);
     }
 
-    // Load flights
+    // Load flights & automatically repair any stale airport/distance entries
     try {
       const savedFlights = localStorage.getItem(STORAGE_KEY);
       if (savedFlights) {
-        this.flights = JSON.parse(savedFlights);
+        const parsed = JSON.parse(savedFlights);
+        const { flights, anyChanged } = this._hydrateList(parsed);
+        this.flights = flights;
+        if (anyChanged) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(this.flights));
+        }
       } else {
         // First time initialization: populate with sample data
         this.flights = parseFlightradarCSV(SAMPLE_CSV);
@@ -124,7 +140,8 @@ export class FlightStore {
   }
 
   addFlight(flight) {
-    this.flights.unshift(flight);
+    const { flight: hydrated } = hydrateFlightAirports(flight);
+    this.flights.unshift(hydrated);
     // Keep sorted by date
     this.flights.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     this.save();
@@ -133,7 +150,9 @@ export class FlightStore {
   updateFlight(id, updatedData) {
     const idx = this.flights.findIndex(f => f.id === id);
     if (idx !== -1) {
-      this.flights[idx] = { ...this.flights[idx], ...updatedData };
+      const merged = { ...this.flights[idx], ...updatedData };
+      const { flight: hydrated } = hydrateFlightAirports(merged);
+      this.flights[idx] = hydrated;
       this.flights.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       this.save();
     }
@@ -159,7 +178,8 @@ export class FlightStore {
   }
 
   importFlights(newFlights, mode = 'replace') {
-    const count = (newFlights || []).length;
+    const { flights: hydratedNew } = this._hydrateList(newFlights || []);
+    const count = hydratedNew.length;
     const actionLabel = mode === 'replace'
       ? `Overwrote log with ${count} imported flight${count === 1 ? '' : 's'}`
       : `Merged ${count} imported flight${count === 1 ? '' : 's'}`;
@@ -167,12 +187,12 @@ export class FlightStore {
 
     let addedCount = 0;
     if (mode === 'replace') {
-      this.flights = newFlights;
+      this.flights = hydratedNew;
       addedCount = count;
     } else {
       // Merge mode
       const existingKeys = new Set(this.flights.map(f => `${f.date}_${f.flightNumber}_${f.fromCode}_${f.toCode}`));
-      for (const nf of newFlights) {
+      for (const nf of hydratedNew) {
         const key = `${nf.date}_${nf.flightNumber}_${nf.fromCode}_${nf.toCode}`;
         if (!existingKeys.has(key)) {
           this.flights.push(nf);
@@ -196,7 +216,8 @@ export class FlightStore {
     if (undoLabel) {
       this.captureUndoSnapshot(undoLabel);
     }
-    this.flights = flights || [];
+    const { flights: hydrated } = this._hydrateList(flights || []);
+    this.flights = hydrated;
     this.flights.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     this.save();
   }

@@ -1,5 +1,5 @@
-// AirplaneMode Service Worker v8.0
-const CACHE_NAME = 'airplanemode-v8';
+// AirplaneMode Service Worker v9.0
+const CACHE_NAME = 'airplanemode-v9';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -18,6 +18,7 @@ const ASSETS_TO_CACHE = [
   '/js/modules/aircraftView.js',
   '/js/modules/smartIngest.js',
   '/js/data/airports.js',
+  '/js/data/airportsGlobal.js',
   '/js/data/aircraft.js',
   '/js/data/flightSchedules.js',
   '/js/data/sampleFlights.js',

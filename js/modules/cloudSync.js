@@ -3,7 +3,7 @@
  * Uses Firebase Auth (Google + Email/Password) & Cloud Firestore on Spark Free Tier
  */
 import { FIREBASE_CONFIG } from '../config/firebaseConfig.js';
-import { getAirport, calculateDistance } from '../data/airports.js';
+import { getAirport, calculateDistance, hydrateFlightAirports } from '../data/airports.js';
 
 const FIREBASE_SDK_VERSION = '13.5.1';
 const FIREBASE_CDN_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
@@ -46,30 +46,10 @@ export function isStarterDemoOnly(flights) {
 }
 
 /**
- * Re-hydrates airport coordinates/distances if missing on any synced/shared record.
+ * Re-hydrates airport coordinates, countries & distances on any synced/shared record.
  */
 export function hydrateFlight(f) {
-  const fromAirport = f.fromAirport?.lat ? f.fromAirport : getAirport(f.fromCode);
-  const toAirport = f.toAirport?.lat ? f.toAirport : getAirport(f.toCode);
-  let distanceKm = f.distanceKm || 0;
-  let distanceMiles = f.distanceMiles || 0;
-  let distanceNm = f.distanceNm || 0;
-
-  if (!distanceKm && fromAirport?.lat && toAirport?.lat) {
-    const d = calculateDistance(fromAirport.lat, fromAirport.lon, toAirport.lat, toAirport.lon);
-    distanceKm = d.km;
-    distanceMiles = d.mi;
-    distanceNm = d.nm;
-  }
-
-  return {
-    ...f,
-    fromAirport,
-    toAirport,
-    distanceKm,
-    distanceMiles,
-    distanceNm
-  };
+  return hydrateFlightAirports(f).flight;
 }
 
 /**
@@ -350,8 +330,13 @@ export class CloudSyncService {
     }
 
     const remoteData = snap.data() || {};
+    let anyRemoteHealed = false;
     const remoteFlights = Array.isArray(remoteData.flights)
-      ? remoteData.flights.map(hydrateFlight)
+      ? remoteData.flights.map(f => {
+          const { flight, changed } = hydrateFlightAirports(f);
+          if (changed) anyRemoteHealed = true;
+          return flight;
+        })
       : [];
 
     this.shareConfig = {
@@ -364,7 +349,7 @@ export class CloudSyncService {
     // Smart merge: if local only contains the 2 starter demo flights and cloud already has flights,
     // adopt cloud cleanly instead of polluting cloud with demo rows.
     let finalFlights = remoteFlights;
-    let shouldPushBack = false;
+    let shouldPushBack = anyRemoteHealed;
 
     if (remoteFlights.length === 0 && !isStarterDemoOnly(localFlights)) {
       finalFlights = localFlights;

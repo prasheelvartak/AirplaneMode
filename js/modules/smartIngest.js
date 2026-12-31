@@ -583,13 +583,13 @@ export class SmartIngestEngine {
       let distKm = 0;
       let distMi = 0;
       let distNm = 0;
-      if (fromAp.lat && toAp.lat) {
+      if ((fromAp.lat || fromAp.lon) && (toAp.lat || toAp.lon)) {
         const d = calculateDistance(fromAp.lat, fromAp.lon, toAp.lat, toAp.lon);
         distKm = d.km;
         distMi = d.mi;
         distNm = d.nm;
       } else {
-        distKm = f.distanceKm || 3500;
+        distKm = f.distanceKm || 0;
         distMi = Math.round(distKm * 0.621371);
         distNm = Math.round(distKm * 0.539957);
       }

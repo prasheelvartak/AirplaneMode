@@ -1,7 +1,8 @@
 /**
  * Global Airport Database & Geodesic Calculation Engine
- * Comprehensive dataset covering the user's flight history + major global international hubs.
+ * Curated major hubs + 5,467 global commercial IATA airports (OurAirports public domain).
  */
+import { COUNTRY_NAMES, GLOBAL_AIRPORTS_COMPACT } from './airportsGlobal.js';
 
 export const AIRPORTS = {
   // --- North America (US, CA, MX) ---
@@ -180,6 +181,48 @@ export const AIRPORTS = {
   "PTY": { icao: "MPTO", name: "Tocumen International Airport", city: "Panama City", country: "Panama", countryCode: "PA", lat: 9.0714, lon: -79.3835 }
 };
 
+const _expandedGlobalCache = new Map();
+let _icaoToIataIndex = null;
+
+function _expandGlobalAirport(iata) {
+  if (_expandedGlobalCache.has(iata)) return _expandedGlobalCache.get(iata);
+  const tuple = GLOBAL_AIRPORTS_COMPACT[iata];
+  if (!tuple) return null;
+  const [icao, name, city, countryCode, lat, lon] = tuple;
+  const obj = {
+    icao: icao || '',
+    name: name || iata,
+    city: city || name || iata,
+    country: COUNTRY_NAMES[countryCode] || countryCode || 'Unknown',
+    countryCode: countryCode || '??',
+    lat,
+    lon
+  };
+  _expandedGlobalCache.set(iata, obj);
+  return obj;
+}
+
+function _getIcaoIndex() {
+  if (_icaoToIataIndex) return _icaoToIataIndex;
+  _icaoToIataIndex = new Map();
+  for (const [iata, tuple] of Object.entries(GLOBAL_AIRPORTS_COMPACT)) {
+    if (tuple[0]) _icaoToIataIndex.set(tuple[0], iata);
+  }
+  for (const [iata, ap] of Object.entries(AIRPORTS)) {
+    if (ap.icao) _icaoToIataIndex.set(ap.icao, iata);
+  }
+  return _icaoToIataIndex;
+}
+
+/**
+ * Checks if an IATA code exists in either the curated hub list or the global database.
+ */
+export function hasKnownAirport(code) {
+  if (!code) return false;
+  const clean = extractAirportCode(code);
+  return Boolean(AIRPORTS[clean] || GLOBAL_AIRPORTS_COMPACT[clean]);
+}
+
 /**
  * Parses airport string from myflightradar24 format
  * Example: "Dallas-Ft Worth / Dallas-Ft Worth (DFW/KDFW)" -> "DFW"
@@ -202,17 +245,24 @@ export function extractAirportCode(airportStr) {
     return str.toUpperCase();
   }
 
-  // Pure 4-letter ICAO code matching lookup
+  // Pure 4-letter ICAO code matching lookup (curated + global)
   if (/^[A-Z0-9]{4}$/i.test(str)) {
     const icao = str.toUpperCase();
-    for (const [iata, ap] of Object.entries(AIRPORTS)) {
-      if (ap.icao === icao) return iata;
-    }
+    const mapped = _getIcaoIndex().get(icao);
+    if (mapped) return mapped;
   }
 
-  // Search by name / city inside string
+  // Search by name / city inside string (curated first, then global)
+  const lower = str.toLowerCase();
   for (const [iata, ap] of Object.entries(AIRPORTS)) {
-    if (str.toLowerCase().includes(ap.city.toLowerCase()) || str.toLowerCase().includes(ap.name.toLowerCase())) {
+    if (lower.includes(ap.city.toLowerCase()) || lower.includes(ap.name.toLowerCase())) {
+      return iata;
+    }
+  }
+  for (const [iata, tuple] of Object.entries(GLOBAL_AIRPORTS_COMPACT)) {
+    const nameLower = (tuple[1] || '').toLowerCase();
+    const cityLower = (tuple[2] || '').toLowerCase();
+    if ((cityLower.length >= 4 && lower.includes(cityLower)) || (nameLower.length >= 5 && lower.includes(nameLower))) {
       return iata;
     }
   }
@@ -221,12 +271,15 @@ export function extractAirportCode(airportStr) {
 }
 
 /**
- * Returns airport object for given IATA / code
+ * Returns airport object for given IATA / code (curated hub list + 5,467 global airports).
  */
 export function getAirport(code) {
   if (!code) return null;
   const cleanCode = extractAirportCode(code);
-  return AIRPORTS[cleanCode] || {
+  if (AIRPORTS[cleanCode]) return AIRPORTS[cleanCode];
+  const globalAp = _expandGlobalAirport(cleanCode);
+  if (globalAp) return globalAp;
+  return {
     name: code,
     city: code,
     country: "Unknown",
@@ -238,11 +291,72 @@ export function getAirport(code) {
 }
 
 /**
+ * Fast ranked airport autocomplete search across curated + 5,467 global airports.
+ */
+export function searchAirports(query, limit = 8) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const qUpper = q.toUpperCase();
+
+  const exact = [];
+  const prefix = [];
+  const cityPrefix = [];
+  const other = [];
+  const seen = new Set();
+
+  const visit = (iata, ap) => {
+    if (seen.has(iata)) return;
+    seen.add(iata);
+    const cityL = (ap.city || '').toLowerCase();
+    const nameL = (ap.name || '').toLowerCase();
+    const countryL = (ap.country || '').toLowerCase();
+    const icaoL = (ap.icao || '').toLowerCase();
+
+    if (iata === qUpper || icaoL === q) {
+      exact.push([iata, ap]);
+    } else if (iata.startsWith(qUpper)) {
+      prefix.push([iata, ap]);
+    } else if (cityL.startsWith(q)) {
+      cityPrefix.push([iata, ap]);
+    } else if (cityL.includes(q) || nameL.includes(q) || countryL.includes(q) || icaoL.includes(q)) {
+      other.push([iata, ap]);
+    }
+  };
+
+  for (const [iata, ap] of Object.entries(AIRPORTS)) {
+    visit(iata, ap);
+  }
+  for (const [iata, tuple] of Object.entries(GLOBAL_AIRPORTS_COMPACT)) {
+    if (seen.has(iata)) continue;
+    const [icao, name, city, cc] = tuple;
+    const country = COUNTRY_NAMES[cc] || cc || '';
+    if (
+      iata.includes(qUpper) ||
+      (icao && icao.toLowerCase().includes(q)) ||
+      (city && city.toLowerCase().includes(q)) ||
+      (name && name.toLowerCase().includes(q)) ||
+      (country && country.toLowerCase().includes(q))
+    ) {
+      visit(iata, _expandGlobalAirport(iata));
+    }
+  }
+
+  return [...exact, ...prefix, ...cityPrefix, ...other].slice(0, limit);
+}
+
+/**
  * Great Circle distance calculation using Haversine formula
- * Returns distance object with km, mi, nm
+ * Guards against missing / (0, 0) Null Island coordinates on either endpoint.
  */
 export function calculateDistance(lat1, lon1, lat2, lon2) {
-  if (!lat1 && !lon1 && !lat2 && !lon2) return { km: 0, mi: 0, nm: 0 };
+  if (
+    !Number.isFinite(lat1) || !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) || !Number.isFinite(lon2) ||
+    (lat1 === 0 && lon1 === 0) ||
+    (lat2 === 0 && lon2 === 0)
+  ) {
+    return { km: 0, mi: 0, nm: 0 };
+  }
   const R = 6371; // Earth radius in km
   const dLat = (lat2 - lat1) * Math.PI / 180;
   const dLon = (lon2 - lon1) * Math.PI / 180;
@@ -255,6 +369,98 @@ export function calculateDistance(lat1, lon1, lat2, lon2) {
   const mi = Math.round(km * 0.621371);
   const nm = Math.round(km * 0.539957);
   return { km, mi, nm };
+}
+
+/**
+ * Auto-heals a stored flight record whose airport metadata or distance was previously
+ * computed while an airport (e.g. CJM) was missing from the local airport table.
+ * Returns { flight, changed }.
+ */
+export function hydrateFlightAirports(flight) {
+  if (!flight || typeof flight !== 'object') return { flight, changed: false };
+
+  const fromCode = (flight.fromCode || extractAirportCode(flight.fromRaw) || '').toUpperCase().trim();
+  const toCode = (flight.toCode || extractAirportCode(flight.toRaw) || '').toUpperCase().trim();
+  if (!fromCode || !toCode) return { flight, changed: false };
+
+  const freshFrom = hasKnownAirport(fromCode) ? getAirport(fromCode) : null;
+  const freshTo = hasKnownAirport(toCode) ? getAirport(toCode) : null;
+
+  let changed = false;
+  const next = { ...flight };
+
+  const needsFromHeal = freshFrom && (
+    !next.fromAirport ||
+    next.fromAirport.country === 'Unknown' ||
+    !next.fromAirport.country ||
+    (!next.fromAirport.lat && !next.fromAirport.lon)
+  );
+  const needsToHeal = freshTo && (
+    !next.toAirport ||
+    next.toAirport.country === 'Unknown' ||
+    !next.toAirport.country ||
+    (!next.toAirport.lat && !next.toAirport.lon)
+  );
+
+  if (needsFromHeal) {
+    next.fromAirport = freshFrom;
+    if (!next.fromRaw || next.fromRaw === fromCode || next.fromRaw.startsWith(`${fromCode} (`)) {
+      next.fromRaw = freshFrom.city ? `${freshFrom.city} (${fromCode})` : fromCode;
+    }
+    changed = true;
+  }
+  if (needsToHeal) {
+    next.toAirport = freshTo;
+    if (!next.toRaw || next.toRaw === toCode || next.toRaw.startsWith(`${toCode} (`)) {
+      next.toRaw = freshTo.city ? `${freshTo.city} (${toCode})` : toCode;
+    }
+    changed = true;
+  }
+
+  const apFrom = next.fromAirport;
+  const apTo = next.toAirport;
+  if (apFrom && apTo && (apFrom.lat || apFrom.lon) && (apTo.lat || apTo.lon)) {
+    const trueDist = calculateDistance(apFrom.lat, apFrom.lon, apTo.lat, apTo.lon);
+    const oldKm = Number(next.distanceKm) || 0;
+    // Heal if distance was missing or corrupted (e.g. Null Island 11,175 km or fallback 3,500 km)
+    if (trueDist.km > 0 && (needsFromHeal || needsToHeal || oldKm === 0 || Math.abs(oldKm - trueDist.km) > 100)) {
+      next.distanceKm = trueDist.km;
+      next.distanceMiles = trueDist.mi;
+      next.distanceNm = trueDist.nm;
+      changed = true;
+
+      // If duration was auto-estimated from a bogus distance (e.g. 14h for a 381 km hop), repair it too
+      const oldMins = Number(next.durationMinutes) || 0;
+      const expectedMins = Math.round((trueDist.km / 780) * 60 + 30);
+      const oldEstimatedFromOldDist = oldKm > 0 ? Math.round((oldKm / 780) * 60 + 30) : 0;
+      const looksAutoEstimated = oldMins === 0 || Math.abs(oldMins - oldEstimatedFromOldDist) <= 5 || (trueDist.km < 1200 && oldMins > 360);
+      if (looksAutoEstimated) {
+        next.durationMinutes = expectedMins;
+        const h = Math.floor(expectedMins / 60);
+        const m = Math.round(expectedMins % 60);
+        next.durationRaw = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      }
+    }
+  } else if ((next.distanceKm || 0) > 0 && (!apFrom || (!apFrom.lat && !apFrom.lon) || !apTo || (!apTo.lat && !apTo.lon))) {
+    // Still unknown airport on one end: clear any bogus Null-Island distance (> 0 with missing coords)
+    // Only clear if it looks like a Null-Island calculation (> 5000 km with one endpoint at 0,0)
+    const knownAp = (apFrom && (apFrom.lat || apFrom.lon)) ? apFrom : ((apTo && (apTo.lat || apTo.lon)) ? apTo : null);
+    if (knownAp) {
+      const R = 6371;
+      const dLat = knownAp.lat * Math.PI / 180;
+      const dLon = knownAp.lon * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(knownAp.lat * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      const nullIslandKm = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+      if (Math.abs((next.distanceKm || 0) - nullIslandKm) < 50) {
+        next.distanceKm = 0;
+        next.distanceMiles = 0;
+        next.distanceNm = 0;
+        changed = true;
+      }
+    }
+  }
+
+  return { flight: next, changed };
 }
 
 /**
