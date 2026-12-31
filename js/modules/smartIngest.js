@@ -669,7 +669,8 @@ export class SmartIngestEngine {
     if (!flightsToImport || flightsToImport.length === 0) return 0;
     const currentFlights = this.store.getFlights();
     const updated = [...flightsToImport, ...currentFlights];
-    this.store.setFlights(updated);
-    return flightsToImport.length;
+    const n = flightsToImport.length;
+    this.store.setFlights(updated, `Smart-imported ${n} flight${n === 1 ? '' : 's'}`);
+    return n;
   }
 }

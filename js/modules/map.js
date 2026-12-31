@@ -81,10 +81,17 @@ export class FlightMap {
     this.airportLayerGroup = L.layerGroup().addTo(this.map);
 
     this.isInitialized = true;
+    this._wasCompact = window.innerWidth <= 768;
     
-    // Invalidate size on window resize
+    // Invalidate size on window resize and re-render if crossing mobile/desktop breakpoint
     window.addEventListener('resize', () => {
-      if (this.map) this.map.invalidateSize();
+      if (!this.map) return;
+      this.map.invalidateSize();
+      const nowCompact = window.innerWidth <= 768;
+      if (nowCompact !== this._wasCompact) {
+        this._wasCompact = nowCompact;
+        this.render();
+      }
     });
   }
 
@@ -203,8 +210,12 @@ export class FlightMap {
   getFilteredFlights() {
     return this.flights.filter(f => {
       if (this.activeFilter.year !== 'all') {
-        const flightYear = new Date(f.date).getFullYear().toString();
-        if (flightYear !== this.activeFilter.year) return false;
+        if (this.activeFilter.year === 'future') {
+          if (!f.isFuture) return false;
+        } else {
+          const flightYear = new Date(f.date).getFullYear().toString();
+          if (flightYear !== this.activeFilter.year) return false;
+        }
       }
       if (this.activeFilter.airline !== 'all') {
         const matchesAirline = f.airlineCode === this.activeFilter.airline || 
@@ -238,6 +249,8 @@ export class FlightMap {
 
     // Filter flights according to active filter
     const filteredFlights = this.getFilteredFlights();
+    const isCompact = window.innerWidth <= 768;
+    const isLight = this.currentTheme === 'light';
 
     // Aggregate routes to determine route frequency & styles
     const routeMap = new Map();
@@ -280,19 +293,27 @@ export class FlightMap {
       airportStats.get(f.toCode).total++;
     }
 
-    // Render Routes (Curved Great Circles)
-    const boundsCoords = [];
+    // Draw less-frequent routes first so high-frequency flagship routes stay sharp on top
+    const sortedRoutes = Array.from(routeMap.values()).sort((a, b) => a.count - b.count);
+    const routeDensity = sortedRoutes.length;
+    const densityAttenuation = routeDensity > 35 ? 0.84 : routeDensity > 18 ? 0.92 : 1;
 
-    for (const [key, r] of routeMap.entries()) {
+    for (const r of sortedRoutes) {
       const arcPoints = getGreatCircleArc(
         r.fromAirport.lat, r.fromAirport.lon,
         r.toAirport.lat, r.toAirport.lon,
-        45
+        64
       );
 
-      // Scale line weight and opacity by frequency
-      const weight = Math.min(1.5 + Math.log2(r.count + 1) * 1.5, 6);
-      const opacity = Math.min(0.4 + (r.count / 20) * 0.5, 0.95);
+      // Crisp, slender line scaling — avoids fuzzy overlapping soup on mobile screens
+      const rawWeight = isCompact
+        ? Math.min(1.05 + Math.log2(r.count + 1) * 0.58, 2.6)
+        : Math.min(1.25 + Math.log2(r.count + 1) * 0.72, 3.4);
+      const weight = Number((rawWeight * densityAttenuation).toFixed(2));
+      const baseOpacity = isLight
+        ? Math.min(0.68 + Math.log2(r.count + 1) * 0.08, 0.94)
+        : Math.min(0.62 + Math.log2(r.count + 1) * 0.1, 0.95);
+      const opacity = Number((baseOpacity * (routeDensity > 45 && r.count === 1 ? 0.82 : 1)).toFixed(2));
       
       // Determine route color based on selected routeColorMode
       let primaryColor = '#38bdf8'; // Default cyan
@@ -305,25 +326,40 @@ export class FlightMap {
         else if (r.count >= 3) primaryColor = '#a855f7'; // Purple for moderate
         else primaryColor = '#38bdf8'; // Cyan for standard
       } else {
-        primaryColor = '#38bdf8';
+        primaryColor = isLight ? '#0284c7' : '#38bdf8';
       }
 
-      // Outer glow line
-      const glowPolyline = L.polyline(arcPoints, {
-        color: primaryColor,
-        weight: weight + 3,
-        opacity: 0.18,
-        smoothFactor: 1,
-        lineCap: 'round'
+      // Subtle tight casing/sheen (non-interactive, no heavy blurry halo)
+      const casingPolyline = L.polyline(arcPoints, {
+        color: isLight ? '#ffffff' : primaryColor,
+        weight: weight + (isCompact ? 1.2 : 1.6),
+        opacity: isLight ? 0.55 : (r.count >= 3 ? 0.14 : 0.07),
+        smoothFactor: 0.5,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+        className: 'geodesic-flight-casing'
       });
 
-      // Core crisp path
+      // Core razor-sharp geodesic path
       const polyline = L.polyline(arcPoints, {
         color: primaryColor,
         weight: weight,
         opacity: opacity,
-        smoothFactor: 1,
+        smoothFactor: 0.5,
+        lineCap: 'round',
+        lineJoin: 'round',
         className: 'geodesic-flight-arc'
+      });
+
+      // Invisible wide touch/click target so slim lines stay effortless to tap on phones
+      const hitTarget = L.polyline(arcPoints, {
+        color: primaryColor,
+        weight: isCompact ? 14 : 10,
+        opacity: 0,
+        smoothFactor: 1,
+        interactive: true,
+        className: 'geodesic-flight-hit'
       });
 
       // Popup Content
@@ -359,52 +395,63 @@ export class FlightMap {
         </div>
       `;
 
+      hitTarget.bindPopup(popupHtml, { className: 'custom-map-popup' });
       polyline.bindPopup(popupHtml, { className: 'custom-map-popup' });
-      glowPolyline.bindPopup(popupHtml, { className: 'custom-map-popup' });
 
-      // Hover effects
-      polyline.on('mouseover', function() {
-        this.setStyle({ weight: weight + 2.5, opacity: 1, color: '#f59e0b' });
-      });
-      polyline.on('mouseout', function() {
-        this.setStyle({ weight: weight, opacity: opacity, color: primaryColor });
-      });
+      // Crisp hover highlight via hitTarget or polyline
+      const highlightRoute = () => {
+        polyline.setStyle({ weight: weight + 1.8, opacity: 1, color: '#f59e0b' });
+        polyline.bringToFront();
+      };
+      const resetRoute = () => {
+        polyline.setStyle({ weight: weight, opacity: opacity, color: primaryColor });
+      };
+      hitTarget.on('mouseover', highlightRoute);
+      hitTarget.on('mouseout', resetRoute);
+      polyline.on('mouseover', highlightRoute);
+      polyline.on('mouseout', resetRoute);
 
-      this.routeLayerGroup.addLayer(glowPolyline);
+      this.routeLayerGroup.addLayer(casingPolyline);
       this.routeLayerGroup.addLayer(polyline);
-
-      boundsCoords.push([r.fromAirport.lat, r.fromAirport.lon]);
-      boundsCoords.push([r.toAirport.lat, r.toAirport.lon]);
+      this.routeLayerGroup.addLayer(hitTarget);
     }
 
-    // Render Airport Markers
-    for (const [code, stat] of airportStats.entries()) {
+    // Draw spoke airports first, major hubs cleanly on top
+    const sortedAirports = Array.from(airportStats.values()).sort((a, b) => a.total - b.total);
+
+    for (const stat of sortedAirports) {
+      const code = stat.code;
       const ap = stat.airport;
       if (!ap || (!ap.lat && !ap.lon)) continue;
 
-      // Scale marker radius by operations or departures depending on mode
       const metricVal = this.airportMetricMode === 'departures' ? stat.deps : stat.total;
-      const radius = Math.min(4 + Math.log2(metricVal + 1) * 2.8, 14);
+      const radius = isCompact
+        ? Math.min(2.6 + Math.log2(metricVal + 1) * 1.15, 6.8)
+        : Math.min(3.2 + Math.log2(metricVal + 1) * 1.5, 8.8);
       const isHub = stat.deps >= 10 || stat.total >= 15;
 
-      // Outer ripple / ring marker
-      const ringMarker = L.circleMarker([ap.lat, ap.lon], {
-        radius: radius + 3,
-        color: isHub ? '#f59e0b' : '#38bdf8',
-        weight: 1.5,
-        opacity: 0.4,
-        fillColor: 'transparent',
-        fillOpacity: 0
-      });
+      // Subtle outer ring on hubs only (prevents cluttered overlapping rings on mobile)
+      let ringMarker = null;
+      if (isHub) {
+        ringMarker = L.circleMarker([ap.lat, ap.lon], {
+          radius: radius + (isCompact ? 2.2 : 2.8),
+          color: '#f59e0b',
+          weight: 1.1,
+          opacity: 0.42,
+          fillColor: 'transparent',
+          fillOpacity: 0,
+          interactive: false
+        });
+      }
 
-      // Core airport marker
+      // Core crisp airport pin
       const marker = L.circleMarker([ap.lat, ap.lon], {
         radius: radius,
-        fillColor: isHub ? '#f59e0b' : '#38bdf8',
-        color: '#ffffff',
-        weight: 1.5,
-        opacity: 0.9,
-        fillOpacity: 0.85
+        fillColor: isHub ? '#f59e0b' : (isLight ? '#0284c7' : '#38bdf8'),
+        color: isLight ? '#0f172a' : '#0b1120',
+        weight: isCompact ? 1.1 : 1.4,
+        opacity: 0.92,
+        fillOpacity: 0.95
       });
 
       const roleBadge = stat.deps > stat.arrs && stat.deps >= 10
@@ -446,7 +493,6 @@ export class FlightMap {
       `;
 
       marker.bindPopup(airportPopup, { className: 'custom-map-popup' });
-      ringMarker.bindPopup(airportPopup, { className: 'custom-map-popup' });
 
       // Disambiguated Hover tooltip: Shows both Departures and Arrivals clearly!
       let tooltipContent = '';
@@ -462,7 +508,7 @@ export class FlightMap {
         offset: [0, -radius]
       });
 
-      this.airportLayerGroup.addLayer(ringMarker);
+      if (ringMarker) this.airportLayerGroup.addLayer(ringMarker);
       this.airportLayerGroup.addLayer(marker);
     }
   }

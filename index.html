@@ -80,6 +80,9 @@
 
       <!-- Action Buttons -->
       <div class="header-actions">
+        <button id="recap-header-btn" class="btn btn-recap btn-sm" title="View Your Yearly Flight Recap & Shareable ID Card" onclick="window.app.openRecapModal()">
+          ✨ <span class="recap-btn-label">Recap</span>
+        </button>
         <button id="pwa-install-btn" class="btn btn-secondary btn-sm pwa-install-btn" title="Install AirplaneMode to Home Screen" onclick="window.app.openPwaInstallModal()">
           📲 Install
         </button>
@@ -125,6 +128,9 @@
       <!-- ========================================== -->
       <section class="tab-pane active" id="tab-map">
         <div id="flight-map-view" class="map-container"></div>
+
+        <!-- Home Page Floating Year Filter Strip -->
+        <div class="map-year-filter-bar" id="map-year-filter-bar" role="tablist" aria-label="Filter home map by year"></div>
         
         <!-- Floating Map Options & Legend Overlay -->
         <div class="map-floating-overlay" id="map-control-overlay">
@@ -394,6 +400,9 @@
             </div>
           </div>
 
+          <!-- Bulk Selection Action Bar (shown when 1+ rows selected) -->
+          <div id="flight-bulk-action-bar" class="flight-bulk-action-bar" style="display: none;"></div>
+
           <!-- Flight Table Container -->
           <div class="flight-table-container">
             <div id="flights-table-body"></div>
@@ -583,7 +592,8 @@
               <!-- System Actions -->
               <div class="system-maintenance-box">
                 <h4>Database Management</h4>
-                <div class="flex gap-2 mt-2">
+                <div id="io-undo-banner" class="io-undo-banner" style="display: none;"></div>
+                <div class="flex gap-2 mt-2 flex-wrap">
                   <button class="btn btn-secondary btn-sm" onclick="window.app.resetData()">
                     🔄 Reload Starter Demo Data (2 Flights)
                   </button>
@@ -925,6 +935,22 @@
       <div class="modal-body" id="account-modal-body">
         <p class="text-muted text-sm">Loading account settings...</p>
       </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================== -->
+  <!-- MODAL: byAir-Inspired Yearly Flight Recap ("Wrapped") & ID Card            -->
+  <!-- ========================================================================== -->
+  <div class="modal-overlay recap-modal-overlay" id="recap-modal">
+    <div class="recap-modal-shell" id="recap-modal-content"></div>
+  </div>
+
+  <!-- Global Floating Action / Undo Toast Bar -->
+  <div id="undo-toast-bar" class="undo-toast-bar" role="status" aria-live="polite" style="display: none;">
+    <span id="undo-toast-message" class="undo-toast-message"></span>
+    <div class="undo-toast-actions">
+      <button type="button" id="undo-toast-btn" class="btn btn-primary btn-xs" style="display: none;" onclick="window.app.undoLastChange()">↩️ Undo</button>
+      <button type="button" class="undo-toast-dismiss" aria-label="Dismiss notification" onclick="window.app.hideToast()">✕</button>
     </div>
   </div>
 

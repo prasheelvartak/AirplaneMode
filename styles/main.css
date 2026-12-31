@@ -4221,4 +4221,1012 @@ html, body {
 [data-theme="light"] .barcode-decoded-pill { color: #15803d; }
 [data-theme="light"] .barcode-year-hint { color: #b45309; }
 
+/* ==========================================================================
+   Crisp Geodesic Route Lines & Home Page Floating Year Filter Strip
+   ========================================================================== */
+
+path.geodesic-flight-arc {
+  shape-rendering: geometricPrecision;
+  vector-effect: non-scaling-stroke;
+}
+
+path.geodesic-flight-casing {
+  shape-rendering: geometricPrecision;
+  pointer-events: none;
+}
+
+.btn-recap {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92));
+  color: #e0f2fe;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.16);
+  font-weight: 700;
+}
+
+.btn-recap:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.3);
+  transform: translateY(-1px);
+}
+
+[data-theme="light"] .btn-recap {
+  background: linear-gradient(135deg, #0f172a, #1e293b);
+  color: #f8fafc;
+  border-color: #0284c7;
+}
+
+.map-year-filter-bar {
+  position: absolute;
+  top: 16px;
+  left: 340px;
+  right: 16px;
+  z-index: 520;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 356px);
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(9, 14, 27, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.map-year-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+[data-theme="light"] .map-year-filter-bar {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1);
+}
+
+.year-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.year-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.year-pill-btn.active {
+  background: #38bdf8;
+  color: #06101f;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.35);
+}
+
+.year-pill-btn .yp-cnt {
+  font-size: 0.68rem;
+  opacity: 0.72;
+}
+
+.year-pill-btn.active .yp-cnt {
+  opacity: 0.85;
+}
+
+.year-pill-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(148, 163, 184, 0.25);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+.year-pill-btn.year-pill-recap {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(139, 92, 246, 0.24));
+  border-color: rgba(139, 92, 246, 0.4);
+  color: #e0f2fe;
+}
+
+.year-pill-btn.year-pill-recap:hover {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(139, 92, 246, 0.38));
+}
+
+[data-theme="light"] .year-pill-btn {
+  color: #475569;
+}
+
+[data-theme="light"] .year-pill-btn:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+[data-theme="light"] .year-pill-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+[data-theme="light"] .year-pill-btn.year-pill-recap {
+  background: linear-gradient(135deg, #0f172a, #1e293b);
+  color: #f8fafc;
+  border-color: #0284c7;
+}
+
+@media (max-width: 768px) {
+  .map-year-filter-bar {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    max-width: calc(100% - 20px);
+    padding: 4px 6px;
+  }
+
+  .map-floating-overlay {
+    top: 56px !important;
+  }
+
+  .year-pill-btn {
+    padding: 5px 9px;
+    font-size: 0.72rem;
+  }
+
+  .btn-recap .recap-btn-label {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Flight Log Multi-Select & Bulk Action Bar
+   ========================================================================== */
+
+.flight-bulk-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(30, 41, 59, 0.88));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="light"] .flight-bulk-action-bar {
+  background: linear-gradient(135deg, #e0f2fe, #f8fafc);
+  border-color: #7dd3fc;
+}
+
+.bulk-bar-left,
+.bulk-bar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bulk-count-pill {
+  font-size: 0.82rem;
+  color: var(--text-main);
+  padding-right: 4px;
+}
+
+.cell-select {
+  width: 36px;
+  text-align: center;
+  padding-left: 10px !important;
+  padding-right: 4px !important;
+}
+
+.flight-row-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.flight-table-row.row-selected {
+  background: rgba(56, 189, 248, 0.12) !important;
+}
+
+[data-theme="light"] .flight-table-row.row-selected {
+  background: rgba(2, 132, 199, 0.1) !important;
+}
+
+/* ==========================================================================
+   Global Floating Undo Toast & Data Backup Undo Banner
+   ========================================================================== */
+
+.undo-toast-bar {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3200;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  max-width: calc(100vw - 24px);
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: rgba(10, 16, 30, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+}
+
+.undo-toast-message {
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.undo-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.undo-toast-dismiss {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+
+.undo-toast-dismiss:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.io-undo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  font-size: 0.8rem;
+}
+
+/* ==========================================================================
+   byAir-Inspired Yearly Recap ("Wrapped") Modal & Holographic ID Card
+   ========================================================================== */
+
+.recap-modal-overlay {
+  background: rgba(3, 6, 14, 0.9) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 12px;
+}
+
+.recap-modal-shell {
+  width: 100%;
+  max-width: 460px;
+  max-height: 94dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #f8fafc;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.recap-modal-shell::-webkit-scrollbar {
+  display: none;
+}
+
+.recap-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recap-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+}
+
+.recap-mode-switch {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.recap-mode-btn {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.recap-mode-btn.active {
+  background: #f8fafc;
+  color: #060a14;
+}
+
+.recap-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.recap-close-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.recap-year-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.recap-year-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.recap-year-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.75);
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.recap-year-pill.active {
+  background: #38bdf8;
+  color: #06101f;
+  border-color: #38bdf8;
+}
+
+.recap-story-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recap-progress-bar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.recap-prog-seg {
+  height: 4px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.2s ease;
+}
+
+.recap-prog-seg.done {
+  background: rgba(56, 189, 248, 0.65);
+}
+
+.recap-prog-seg.active {
+  background: #f8fafc;
+}
+
+.recap-story-card {
+  position: relative;
+  min-height: 500px;
+  border-radius: 26px;
+  padding: 24px 20px;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.18), transparent 46%),
+    radial-gradient(circle at 86% 88%, rgba(139, 92, 246, 0.18), transparent 46%),
+    linear-gradient(165deg, #0d1527 0%, #070b15 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.recap-slide {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: recapFadeIn 0.24s ease;
+}
+
+@keyframes recapFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.recap-kicker {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #38bdf8;
+  text-transform: uppercase;
+}
+
+.recap-year-giant {
+  font-size: 4.1rem;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  background: linear-gradient(180deg, #ffffff 10%, #7dd3fc 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.recap-headline {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 0;
+}
+
+.recap-slide-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 0;
+}
+
+.recap-cover-stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.recap-cover-pill {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 16px;
+  padding: 14px 10px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.recap-cover-pill strong {
+  font-size: 1.55rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.recap-cover-pill span {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.recap-tap-hint {
+  margin-top: 14px;
+  font-size: 0.78rem;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.recap-canvas-frame {
+  width: 100%;
+  height: 255px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: #060a14;
+}
+
+.recap-map-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.recap-map-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+.recap-mini-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.recap-big-metric {
+  font-size: 2.9rem;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.recap-big-metric small {
+  font-size: 1.1rem;
+  color: #38bdf8;
+  margin-left: 6px;
+}
+
+.recap-sub-metric {
+  font-size: 0.82rem;
+  color: #94a3b8;
+}
+
+.recap-metric-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.recap-metric-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 16px;
+  padding: 12px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recap-metric-box .rm-icon { font-size: 1.25rem; }
+.recap-metric-box strong { font-size: 1.02rem; font-variant-numeric: tabular-nums; }
+.recap-metric-box small { font-size: 0.68rem; color: #94a3b8; line-height: 1.2; }
+
+.recap-flags-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.recap-flag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.recap-new-airports-box {
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recap-iata-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recap-iata-pill {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(6, 10, 20, 0.75);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.recap-iata-pill em {
+  font-style: normal;
+  color: #38bdf8;
+  margin-left: 3px;
+}
+
+.recap-month-spark {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+  height: 92px;
+  align-items: end;
+  padding: 10px 8px 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.rm-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  gap: 4px;
+}
+
+.rm-bar-wrap {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.rm-bar {
+  width: 72%;
+  border-radius: 4px 4px 2px 2px;
+  background: rgba(56, 189, 248, 0.45);
+}
+
+.rm-col.peak .rm-bar {
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+}
+
+.rm-lbl {
+  font-size: 0.62rem;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.recap-records-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recap-rec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 0.8rem;
+}
+
+.recap-rec-row span { color: #94a3b8; }
+.recap-rec-row strong { color: #f8fafc; text-align: right; }
+
+.recap-persona-badge {
+  text-align: center;
+  padding: 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(139, 92, 246, 0.18));
+  border: 1px solid rgba(139, 92, 246, 0.35);
+}
+
+.recap-persona-badge .rp-icon { font-size: 2.2rem; display: block; margin-bottom: 6px; }
+.recap-persona-badge h3 { margin: 0 0 4px; font-size: 1.2rem; font-weight: 800; }
+.recap-persona-badge p { margin: 0; font-size: 0.8rem; color: #cbd5e1; }
+
+.recap-story-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.recap-slide-counter {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Collectible byAir-Style AirplaneMode ID Passport Card */
+.recap-card-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.airmode-id-card {
+  position: relative;
+  width: 100%;
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #10182b 0%, #070b15 100%);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 24px 55px rgba(0, 0, 0, 0.65);
+  transition: transform 0.15s ease-out;
+  will-change: transform;
+  --sheen-x: 50%;
+  --sheen-y: 20%;
+}
+
+.id-card-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: radial-gradient(
+    circle at var(--sheen-x) var(--sheen-y),
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(56, 189, 248, 0.08) 28%,
+    rgba(168, 85, 247, 0.05) 48%,
+    transparent 70%
+  );
+  mix-blend-mode: screen;
+}
+
+.id-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px;
+}
+
+.id-card-brand {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #38bdf8;
+}
+
+.id-card-year-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #e0f2fe;
+}
+
+.id-card-map-wrap {
+  position: relative;
+  width: 100%;
+  height: 185px;
+  background: #060a14;
+}
+
+.airmode-id-card.compact .id-card-map-wrap {
+  height: 155px;
+}
+
+.id-card-map-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.id-card-map-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  background: linear-gradient(to bottom, transparent, #090f1e);
+  pointer-events: none;
+}
+
+.id-card-body {
+  padding: 10px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.id-card-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.id-card-title-row h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.id-card-persona {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.id-card-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.id-kpi {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.id-kpi-lbl {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748b;
+}
+
+.id-kpi-val {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.id-kpi-val small {
+  font-size: 0.72rem;
+  color: #38bdf8;
+}
+
+.id-card-perforation {
+  position: relative;
+  height: 1px;
+  margin: 2px 0;
+  border-top: 1.5px dashed rgba(148, 163, 184, 0.28);
+}
+
+.id-card-perforation::before,
+.id-card-perforation::after {
+  content: '';
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #04070f;
+}
+
+.id-card-perforation::before { left: -24px; }
+.id-card-perforation::after { right: -24px; }
+
+.id-card-stub {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.id-stub-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.id-stub-item span {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #64748b;
+}
+
+.id-stub-item strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.id-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+}
+
+.id-mini-barcode {
+  width: 112px;
+  height: 16px;
+  opacity: 0.35;
+  background: repeating-linear-gradient(
+    90deg,
+    #e2e8f0 0px, #e2e8f0 2px,
+    transparent 2px, transparent 5px,
+    #e2e8f0 5px, #e2e8f0 6px,
+    transparent 6px, transparent 9px,
+    #e2e8f0 9px, #e2e8f0 12px,
+    transparent 12px, transparent 15px
+  );
+}
+
+.id-watermark {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.recap-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.recap-tilt-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.recap-empty {
+  text-align: center;
+  padding: 48px 20px;
+  border-radius: 22px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.recap-empty-icon { font-size: 2.5rem; margin-bottom: 8px; }
+
+
 
