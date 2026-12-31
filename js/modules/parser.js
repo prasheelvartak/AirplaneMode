@@ -112,6 +112,48 @@ export function formatMinutesHuman(mins) {
 }
 
 /**
+ * Timezone-safe YYYY-MM-DD year & 0-indexed month parser.
+ * Avoids new Date("2026-01-01").getFullYear() shifting to 2025 in UTC-west timezones.
+ */
+export function getFlightYearMonth(dateStr) {
+  if (!dateStr) return null;
+  const str = String(dateStr).trim();
+  const iso = str.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/);
+  if (iso) {
+    const year = parseInt(iso[1], 10);
+    const month = parseInt(iso[2], 10) - 1;
+    if (year > 1970 && year < 2100 && month >= 0 && month <= 11) {
+      return { year, month };
+    }
+  }
+  const d = new Date(str);
+  if (!Number.isNaN(d.getTime())) {
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() };
+  }
+  return null;
+}
+
+export function getFlightYear(dateStr) {
+  const ym = getFlightYearMonth(dateStr);
+  return ym ? String(ym.year) : '';
+}
+
+/**
+ * Returns true if dateStr (YYYY-MM-DD) is strictly after today's local calendar date.
+ */
+export function isFutureFlightDate(dateStr, now = new Date()) {
+  if (!dateStr) return false;
+  const str = String(dateStr).trim();
+  const iso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return iso[0] > todayStr;
+  }
+  const ts = new Date(str).getTime();
+  return Number.isFinite(ts) && ts > now.getTime();
+}
+
+/**
  * Converts a raw CSV string to structured Flight objects
  */
 export function parseFlightradarCSV(csvText) {
@@ -221,7 +263,7 @@ export function parseFlightradarCSV(csvText) {
       arrId: colIndex.arrId !== -1 ? row[colIndex.arrId] : '',
       airlineId: colIndex.airlineId !== -1 ? row[colIndex.airlineId] : '',
       aircraftId: colIndex.aircraftId !== -1 ? row[colIndex.aircraftId] : '',
-      isFuture: new Date(dateStr).getTime() > Date.now()
+      isFuture: isFutureFlightDate(dateStr)
     };
 
     flights.push(flightObj);

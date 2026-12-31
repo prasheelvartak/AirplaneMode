@@ -3,7 +3,7 @@
  */
 import { AIRLINES, AIRCRAFT_MODELS, getAircraftInfo } from '../data/aircraft.js';
 import { getAirport } from '../data/airports.js';
-import { formatMinutesHuman } from './parser.js';
+import { formatMinutesHuman, getFlightYearMonth } from './parser.js';
 
 export function calculateFlightStats(flights, unit = 'km') {
   if (!flights || flights.length === 0) {
@@ -134,11 +134,11 @@ export function calculateFlightStats(flights, unit = 'km') {
     if (f.flightClass !== undefined && flightClassMap[f.flightClass] !== undefined) flightClassMap[f.flightClass]++;
     if (f.flightReason !== undefined && flightReasonMap[f.flightReason] !== undefined) flightReasonMap[f.flightReason]++;
 
-    // Yearly & Monthly Breakdown
+    // Yearly & Monthly Breakdown (timezone-safe YYYY-MM-DD parsing)
     if (f.date) {
-      const d = new Date(f.date);
-      if (!isNaN(d.getTime())) {
-        const year = d.getFullYear();
+      const ym = getFlightYearMonth(f.date);
+      if (ym) {
+        const { year, month } = ym;
         if (!yearlyMap.has(year)) {
           yearlyMap.set(year, { year, count: 0, distanceKm: 0, distanceMiles: 0, minutes: 0 });
         }
@@ -148,7 +148,6 @@ export function calculateFlightStats(flights, unit = 'km') {
         yEntry.distanceMiles += f.distanceMiles || 0;
         yEntry.minutes += f.durationMinutes || 0;
 
-        const month = d.getMonth();
         monthlyMap[month]++;
       }
     }

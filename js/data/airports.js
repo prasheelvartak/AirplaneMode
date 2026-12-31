@@ -404,17 +404,30 @@ export function hydrateFlightAirports(flight) {
 
   if (needsFromHeal) {
     next.fromAirport = freshFrom;
-    if (!next.fromRaw || next.fromRaw === fromCode || next.fromRaw.startsWith(`${fromCode} (`)) {
+    if (!next.fromRaw || next.fromRaw === fromCode || next.fromRaw.startsWith(`${fromCode} (`) || next.fromRaw.includes('Unknown')) {
       next.fromRaw = freshFrom.city ? `${freshFrom.city} (${fromCode})` : fromCode;
     }
     changed = true;
   }
   if (needsToHeal) {
     next.toAirport = freshTo;
-    if (!next.toRaw || next.toRaw === toCode || next.toRaw.startsWith(`${toCode} (`)) {
+    if (!next.toRaw || next.toRaw === toCode || next.toRaw.startsWith(`${toCode} (`) || next.toRaw.includes('Unknown')) {
       next.toRaw = freshTo.city ? `${freshTo.city} (${toCode})` : toCode;
     }
     changed = true;
+  }
+
+  // Dynamically refresh isFuture so past scheduled flights automatically graduate out of "Upcoming"
+  if (next.date) {
+    const str = String(next.date).trim();
+    const iso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const computedFuture = iso ? (iso[0] > todayStr) : (new Date(str).getTime() > now.getTime());
+    if (Boolean(next.isFuture) !== computedFuture) {
+      next.isFuture = computedFuture;
+      changed = true;
+    }
   }
 
   const apFrom = next.fromAirport;
@@ -443,7 +456,6 @@ export function hydrateFlightAirports(flight) {
     }
   } else if ((next.distanceKm || 0) > 0 && (!apFrom || (!apFrom.lat && !apFrom.lon) || !apTo || (!apTo.lat && !apTo.lon))) {
     // Still unknown airport on one end: clear any bogus Null-Island distance (> 0 with missing coords)
-    // Only clear if it looks like a Null-Island calculation (> 5000 km with one endpoint at 0,0)
     const knownAp = (apFrom && (apFrom.lat || apFrom.lon)) ? apFrom : ((apTo && (apTo.lat || apTo.lon)) ? apTo : null);
     if (knownAp) {
       const R = 6371;

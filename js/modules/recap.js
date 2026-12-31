@@ -5,6 +5,7 @@
 import { getAirport, getGreatCircleArc } from '../data/airports.js';
 import { AIRLINES, getAircraftInfo } from '../data/aircraft.js';
 import { calculateFlightStats } from './stats.js';
+import { getFlightYearMonth } from './parser.js';
 import { escapeHtml, sanitizeColor } from './sanitize.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -60,9 +61,9 @@ export function countryCodeToFlag(code) {
 export function computeRecapData(allFlights = [], selectedYear = 'all', displayName = '') {
   const yearsSet = new Set();
   for (const f of allFlights) {
-    const yr = new Date(f.date).getFullYear();
-    if (Number.isFinite(yr) && yr > 1970 && yr < 2100) {
-      yearsSet.add(String(yr));
+    const ym = getFlightYearMonth(f.date);
+    if (ym) {
+      yearsSet.add(String(ym.year));
     }
   }
   const availableYears = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
@@ -73,7 +74,10 @@ export function computeRecapData(allFlights = [], selectedYear = 'all', displayN
 
   const flights = effectiveYear === 'all'
     ? [...allFlights]
-    : allFlights.filter(f => String(new Date(f.date).getFullYear()) === effectiveYear);
+    : allFlights.filter(f => {
+        const ym = getFlightYearMonth(f.date);
+        return ym && String(ym.year) === effectiveYear;
+      });
 
   // Sort chronologically for replay animation
   flights.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -85,8 +89,8 @@ export function computeRecapData(allFlights = [], selectedYear = 'all', displayN
   if (effectiveYear !== 'all') {
     const targetNum = Number(effectiveYear);
     for (const f of allFlights) {
-      const yr = new Date(f.date).getFullYear();
-      if (Number.isFinite(yr) && yr < targetNum) {
+      const ym = getFlightYearMonth(f.date);
+      if (ym && ym.year < targetNum) {
         if (f.fromCode) priorAirports.add(f.fromCode.toUpperCase());
         if (f.toCode) priorAirports.add(f.toCode.toUpperCase());
       }
@@ -100,9 +104,9 @@ export function computeRecapData(allFlights = [], selectedYear = 'all', displayN
   const chronologicalRoutes = [];
 
   for (const f of flights) {
-    const dt = new Date(f.date);
-    if (!Number.isNaN(dt.getTime())) {
-      monthlyCounts[dt.getMonth()]++;
+    const ym = getFlightYearMonth(f.date);
+    if (ym) {
+      monthlyCounts[ym.month]++;
     }
 
     const fromAp = (f.fromAirport && (f.fromAirport.lat || f.fromAirport.lon) && f.fromAirport.country && f.fromAirport.country !== 'Unknown')
@@ -987,10 +991,12 @@ export class FlightRecapController {
                 <span>🚀 Longest Flight</span>
                 <strong>${d.longestFlight ? `${escapeHtml(d.longestFlight.fromCode)}→${escapeHtml(d.longestFlight.toCode)} · ${(d.longestFlight.distanceKm || 0).toLocaleString()} km` : '—'}</strong>
               </div>
-              <div class="recap-rec-row">
-                <span>⚡ Shortest Hop</span>
-                <strong>${d.shortestFlight ? `${escapeHtml(d.shortestFlight.fromCode)}→${escapeHtml(d.shortestFlight.toCode)} · ${(d.shortestFlight.distanceKm || 0).toLocaleString()} km` : '—'}</strong>
-              </div>
+              ${d.totalFlights > 1 && d.shortestFlight && d.shortestFlight.id !== d.longestFlight?.id ? `
+                <div class="recap-rec-row">
+                  <span>⚡ Shortest Hop</span>
+                  <strong>${escapeHtml(d.shortestFlight.fromCode)}→${escapeHtml(d.shortestFlight.toCode)} · ${(d.shortestFlight.distanceKm || 0).toLocaleString()} km</strong>
+                </div>
+              ` : ''}
             </div>
           </div>
         `;
