@@ -5,6 +5,7 @@
 import { AIRPORTS, getAirport, getGreatCircleArc } from '../data/airports.js';
 import { AIRLINES } from '../data/aircraft.js';
 import { escapeHtml } from './sanitize.js';
+import { getFlightYear } from './parser.js';
 
 export class FlightMap {
   constructor(containerId) {
@@ -213,7 +214,7 @@ export class FlightMap {
         if (this.activeFilter.year === 'future') {
           if (!f.isFuture) return false;
         } else {
-          const flightYear = new Date(f.date).getFullYear().toString();
+          const flightYear = getFlightYear(f.date);
           if (flightYear !== this.activeFilter.year) return false;
         }
       }

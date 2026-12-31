@@ -2,7 +2,8 @@
  * Deep Flight Analytics & Statistical Aggregation Engine
  */
 import { AIRLINES, AIRCRAFT_MODELS, getAircraftInfo } from '../data/aircraft.js';
-import { formatMinutesHuman } from './parser.js';
+import { getAirport } from '../data/airports.js';
+import { formatMinutesHuman, getFlightYearMonth } from './parser.js';
 
 export function calculateFlightStats(flights, unit = 'km') {
   if (!flights || flights.length === 0) {
@@ -66,14 +67,21 @@ export function calculateFlightStats(flights, unit = 'km') {
 
     // Route Pairs (Bidirectional consolidation)
     if (f.fromCode && f.toCode) {
+      const fromAp = (f.fromAirport && f.fromAirport.country && f.fromAirport.country !== 'Unknown')
+        ? f.fromAirport
+        : getAirport(f.fromCode);
+      const toAp = (f.toAirport && f.toAirport.country && f.toAirport.country !== 'Unknown')
+        ? f.toAirport
+        : getAirport(f.toCode);
+
       const pairKey = [f.fromCode, f.toCode].sort().join(' ↔ ');
       if (!pairsMap.has(pairKey)) {
         pairsMap.set(pairKey, {
           pair: pairKey,
           from: [f.fromCode, f.toCode].sort()[0],
           to: [f.fromCode, f.toCode].sort()[1],
-          fromAirport: f.fromAirport,
-          toAirport: f.toAirport,
+          fromAirport: fromAp,
+          toAirport: toAp,
           count: 0,
           outbound: 0,
           inbound: 0,
@@ -86,11 +94,11 @@ export function calculateFlightStats(flights, unit = 'km') {
       if (f.fromCode === pEntry.from) pEntry.outbound++;
       else pEntry.inbound++;
 
-      // Airports & Countries
-      trackAirport(airportsMap, f.fromCode, f.fromAirport, 'departure');
-      trackAirport(airportsMap, f.toCode, f.toAirport, 'arrival');
-      if (f.fromAirport && f.fromAirport.country) countriesSet.add(f.fromAirport.country);
-      if (f.toAirport && f.toAirport.country) countriesSet.add(f.toAirport.country);
+      // Airports & Countries (exclude unresolved "Unknown" placeholders)
+      trackAirport(airportsMap, f.fromCode, fromAp, 'departure');
+      trackAirport(airportsMap, f.toCode, toAp, 'arrival');
+      if (fromAp && fromAp.country && fromAp.country !== 'Unknown') countriesSet.add(fromAp.country);
+      if (toAp && toAp.country && toAp.country !== 'Unknown') countriesSet.add(toAp.country);
     }
 
     // Aircraft Types & Categories
@@ -126,11 +134,11 @@ export function calculateFlightStats(flights, unit = 'km') {
     if (f.flightClass !== undefined && flightClassMap[f.flightClass] !== undefined) flightClassMap[f.flightClass]++;
     if (f.flightReason !== undefined && flightReasonMap[f.flightReason] !== undefined) flightReasonMap[f.flightReason]++;
 
-    // Yearly & Monthly Breakdown
+    // Yearly & Monthly Breakdown (timezone-safe YYYY-MM-DD parsing)
     if (f.date) {
-      const d = new Date(f.date);
-      if (!isNaN(d.getTime())) {
-        const year = d.getFullYear();
+      const ym = getFlightYearMonth(f.date);
+      if (ym) {
+        const { year, month } = ym;
         if (!yearlyMap.has(year)) {
           yearlyMap.set(year, { year, count: 0, distanceKm: 0, distanceMiles: 0, minutes: 0 });
         }
@@ -140,7 +148,6 @@ export function calculateFlightStats(flights, unit = 'km') {
         yEntry.distanceMiles += f.distanceMiles || 0;
         yEntry.minutes += f.durationMinutes || 0;
 
-        const month = d.getMonth();
         monthlyMap[month]++;
       }
     }

@@ -3,7 +3,7 @@
  */
 import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from '../data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from '../data/aircraft.js';
-import { SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS, formatMinutes, formatMinutesHuman } from './parser.js';
+import { SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS, formatMinutes, formatMinutesHuman, getFlightYear } from './parser.js';
 import { escapeHtml, escapeJsAttr, sanitizeColor } from './sanitize.js';
 
 export class FlightLogManager {
@@ -92,24 +92,28 @@ export class FlightLogManager {
   setSearch(query) {
     this.searchQuery = query.toLowerCase().trim();
     this.currentPage = 1;
+    this.selectedIds.clear();
     this.applyFilters();
   }
 
   setYearFilter(year) {
     this.selectedYear = year;
     this.currentPage = 1;
+    this.selectedIds.clear();
     this.applyFilters();
   }
 
   setClassFilter(cls) {
     this.selectedClass = cls;
     this.currentPage = 1;
+    this.selectedIds.clear();
     this.applyFilters();
   }
 
   setAirlineFilter(airline) {
     this.selectedAirline = airline;
     this.currentPage = 1;
+    this.selectedIds.clear();
     this.applyFilters();
   }
 
@@ -126,12 +130,12 @@ export class FlightLogManager {
 
   applyFilters() {
     this.filteredFlights = this.flights.filter(f => {
-      // Year filter
+      // Year filter (timezone-safe YYYY-MM-DD parsing)
       if (this.selectedYear !== 'all') {
         if (this.selectedYear === 'future') {
           if (!f.isFuture) return false;
         } else {
-          const year = new Date(f.date).getFullYear().toString();
+          const year = getFlightYear(f.date);
           if (year !== this.selectedYear) return false;
         }
       }

@@ -7,7 +7,7 @@
 import { lookupFlightSchedule } from '../data/flightSchedules.js';
 import { getAirport, calculateDistance } from '../data/airports.js';
 import { AIRLINES, extractAirlineCode, extractAircraftCode } from '../data/aircraft.js';
-import { SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS, parseDurationMinutes, formatMinutes } from './parser.js';
+import { SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS, parseDurationMinutes, formatMinutes, isFutureFlightDate } from './parser.js';
 import { isBCBPString, parseBCBP, decodeBoardingPassFromImageFile } from './bcbp.js';
 
 export class SmartIngestEngine {
@@ -583,13 +583,13 @@ export class SmartIngestEngine {
       let distKm = 0;
       let distMi = 0;
       let distNm = 0;
-      if (fromAp.lat && toAp.lat) {
+      if ((fromAp.lat || fromAp.lon) && (toAp.lat || toAp.lon)) {
         const d = calculateDistance(fromAp.lat, fromAp.lon, toAp.lat, toAp.lon);
         distKm = d.km;
         distMi = d.mi;
         distNm = d.nm;
       } else {
-        distKm = f.distanceKm || 3500;
+        distKm = f.distanceKm || 0;
         distMi = Math.round(distKm * 0.621371);
         distNm = Math.round(distKm * 0.539957);
       }
@@ -657,20 +657,18 @@ export class SmartIngestEngine {
         flightReason: 1,
         flightReasonLabel: FLIGHT_REASONS[1] || "Leisure",
         note: f.note || 'Imported via Smart Import',
-        isFuture: new Date(dateStr).getTime() > Date.now()
+        isFuture: isFutureFlightDate(dateStr)
       };
     });
   }
 
   /**
-   * Commit confirmed extracted flights to the active FlightStore
+   * Commit confirmed extracted flights to the active FlightStore (deduplicating against existing rows)
    */
   importFlights(flightsToImport) {
-    if (!flightsToImport || flightsToImport.length === 0) return 0;
-    const currentFlights = this.store.getFlights();
-    const updated = [...flightsToImport, ...currentFlights];
-    const n = flightsToImport.length;
-    this.store.setFlights(updated, `Smart-imported ${n} flight${n === 1 ? '' : 's'}`);
-    return n;
+    if (!flightsToImport || flightsToImport.length === 0) return { added: 0, skipped: 0, total: 0 };
+    const total = flightsToImport.length;
+    const added = this.store.importFlights(flightsToImport, 'merge');
+    return { added, skipped: Math.max(0, total - added), total };
   }
 }

@@ -4258,6 +4258,33 @@ path.geodesic-flight-casing {
   border-color: #0284c7;
 }
 
+.header-year-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.header-year-chip:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+}
+
+[data-theme="light"] .header-year-chip {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
 .map-year-filter-bar {
   position: absolute;
   top: 16px;

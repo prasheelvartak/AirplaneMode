@@ -8,8 +8,8 @@ import { CloudSyncService, normalizeSlug } from './modules/cloudSync.js';
 import { escapeHtml, escapeJsAttr, sanitizeColor } from './modules/sanitize.js';
 import { decodeBoardingPassFromCanvas, warmupBarcodeScanner } from './modules/bcbp.js';
 import { FlightRecapController } from './modules/recap.js';
-import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
-import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from './data/airports.js';
+import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, getFlightYear, isFutureFlightDate, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
+import { AIRPORTS, getAirport, calculateDistance, extractAirportCode, searchAirports, hydrateFlightAirports } from './data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from './data/aircraft.js';
 import { lookupFlightSchedule } from './data/flightSchedules.js';
 
@@ -146,9 +146,10 @@ class SkyLogApp {
         this.applyReadOnlyShareChrome(true, `⚠️ ${result.error}`);
         this.onDataUpdated([], this.store.getSettings());
       } else {
-        this.sharedDashboard = result;
+        const healedFlights = (result.flights || []).map(f => hydrateFlightAirports(f).flight);
+        this.sharedDashboard = { ...result, flights: healedFlights };
         this.applyReadOnlyShareChrome(true, `🌐 Viewing ${result.displayName} (Read-Only)`);
-        this.onDataUpdated(result.flights, this.store.getSettings());
+        this.onDataUpdated(healedFlights, this.store.getSettings());
         setTimeout(() => this.map.fitAll(), 250);
         if (recapParam) {
           setTimeout(() => this.openRecapModal(recapParam), 350);
@@ -254,9 +255,8 @@ class SkyLogApp {
 
     for (const f of flights || []) {
       if (f.isFuture) futureCount++;
-      const yr = new Date(f.date).getFullYear();
-      if (Number.isFinite(yr) && yr > 1970 && yr < 2100) {
-        const key = String(yr);
+      const key = getFlightYear(f.date);
+      if (key) {
         yearCounts.set(key, (yearCounts.get(key) || 0) + 1);
       }
     }
@@ -396,6 +396,17 @@ class SkyLogApp {
     const distEl = document.getElementById('stat-header-dist');
     const airtimeEl = document.getElementById('stat-header-airtime');
     const airportsEl = document.getElementById('stat-header-airports');
+    const yearChip = document.getElementById('header-year-chip');
+
+    if (yearChip) {
+      if (this.activeHomeYear && this.activeHomeYear !== 'all') {
+        const label = this.activeHomeYear === 'future' ? 'Upcoming' : this.activeHomeYear;
+        yearChip.textContent = `📅 ${label} ✕`;
+        yearChip.style.display = 'inline-flex';
+      } else {
+        yearChip.style.display = 'none';
+      }
+    }
 
     if (flightCountEl) flightCountEl.textContent = stats.totalFlights.toLocaleString();
     if (distEl) distEl.textContent = `${stats.totalDistanceKm.toLocaleString()} km`;
@@ -641,19 +652,19 @@ class SkyLogApp {
         <div class="extremes-grid">
           <div class="extreme-card">
             <span class="ex-lbl">Longest Flight (Distance)</span>
-            <strong>${stats.longestFlightDist ? `${stats.longestFlightDist.fromCode} ➔ ${stats.longestFlightDist.toCode}` : '—'}</strong>
-            <span class="ex-val">${distStr}</span>
-            <small>${stats.longestFlightDist?.note || ''}</small>
+            <strong>${stats.longestFlightDist ? `${escapeHtml(stats.longestFlightDist.fromCode)} ➔ ${escapeHtml(stats.longestFlightDist.toCode)}` : '—'}</strong>
+            <span class="ex-val">${escapeHtml(distStr)}</span>
+            <small>${escapeHtml(stats.longestFlightDist?.note || '')}</small>
           </div>
           <div class="extreme-card">
             <span class="ex-lbl">Shortest Flight (Distance)</span>
-            <strong>${stats.shortestFlightDist ? `${stats.shortestFlightDist.fromCode} ➔ ${stats.shortestFlightDist.toCode}` : '—'}</strong>
-            <span class="ex-val">${shortDistStr}</span>
+            <strong>${stats.shortestFlightDist ? `${escapeHtml(stats.shortestFlightDist.fromCode)} ➔ ${escapeHtml(stats.shortestFlightDist.toCode)}` : '—'}</strong>
+            <span class="ex-val">${escapeHtml(shortDistStr)}</span>
           </div>
           <div class="extreme-card">
             <span class="ex-lbl">Longest Air Duration</span>
-            <strong>${stats.longestFlightDur ? `${stats.longestFlightDur.fromCode} ➔ ${stats.longestFlightDur.toCode}` : '—'}</strong>
-            <span class="ex-val">${durStr}</span>
+            <strong>${stats.longestFlightDur ? `${escapeHtml(stats.longestFlightDur.fromCode)} ➔ ${escapeHtml(stats.longestFlightDur.toCode)}` : '—'}</strong>
+            <span class="ex-val">${escapeHtml(durStr)}</span>
           </div>
         </div>
       `;
@@ -947,7 +958,7 @@ class SkyLogApp {
 
       statusBadge.className = 'lookup-status-badge active found';
       const srcLabel = match.source === 'flight_history' ? 'Your Past Logs' : 'Global Schedule DB';
-      statusBadge.innerHTML = `⚡ <strong>Route Found (${srcLabel})</strong>: ${match.from} ➔ ${match.to} (${match.airline || 'Standard Route'})`;
+      statusBadge.innerHTML = `⚡ <strong>Route Found (${escapeHtml(srcLabel)})</strong>: ${escapeHtml(match.from)} ➔ ${escapeHtml(match.to)} (${escapeHtml(match.airline || 'Standard Route')})`;
     } else {
       statusBadge.className = 'lookup-status-badge active not-found';
       statusBadge.innerHTML = `ℹ️ Route not in database — please fill details manually.`;
@@ -1029,7 +1040,7 @@ class SkyLogApp {
       flightReason: flightReason,
       flightReasonLabel: FLIGHT_REASONS[flightReason] || "Leisure",
       note: note,
-      isFuture: new Date(dateStr).getTime() > Date.now()
+      isFuture: isFutureFlightDate(dateStr)
     };
 
     if (this.editingFlightId) {
@@ -1087,9 +1098,9 @@ class SkyLogApp {
     const toCode = extractAirportCode(document.getElementById('flight-to-input').value);
     const previewEl = document.getElementById('form-dist-preview');
 
-    if (fromCode && toCode && AIRPORTS[fromCode] && AIRPORTS[toCode]) {
-      const ap1 = AIRPORTS[fromCode];
-      const ap2 = AIRPORTS[toCode];
+    const ap1 = fromCode ? getAirport(fromCode) : null;
+    const ap2 = toCode ? getAirport(toCode) : null;
+    if (ap1 && ap2 && (ap1.lat || ap1.lon) && (ap2.lat || ap2.lon)) {
       const dist = calculateDistance(ap1.lat, ap1.lon, ap2.lat, ap2.lon);
       if (previewEl) {
         previewEl.innerHTML = `✈️ Estimated Distance: <strong>${dist.km.toLocaleString()} km</strong> (${dist.mi.toLocaleString()} mi)`;
@@ -1106,30 +1117,24 @@ class SkyLogApp {
     if (!input || !suggestions) return;
 
     input.addEventListener('input', () => {
-      const q = input.value.toLowerCase().trim();
+      const q = input.value.trim();
       if (q.length < 1) {
         suggestions.innerHTML = '';
         suggestions.classList.remove('active');
         return;
       }
 
-      const matches = Object.entries(AIRPORTS).filter(([iata, ap]) => {
-        return iata.toLowerCase().includes(q) ||
-               ap.city.toLowerCase().includes(q) ||
-               ap.name.toLowerCase().includes(q) ||
-               ap.country.toLowerCase().includes(q) ||
-               ap.icao.toLowerCase().includes(q);
-      }).slice(0, 7);
+      const matches = searchAirports(q, 8);
 
       if (matches.length === 0) {
         suggestions.innerHTML = '<div class="sugg-item empty">No matching airport found</div>';
       } else {
         suggestions.innerHTML = matches.map(([iata, ap]) => `
-          <div class="sugg-item" data-code="${iata}">
-            <span class="sugg-code">${iata}</span>
+          <div class="sugg-item" data-code="${escapeHtml(iata)}">
+            <span class="sugg-code">${escapeHtml(iata)}</span>
             <div class="sugg-meta">
-              <strong>${ap.city}</strong>
-              <small>${ap.name} • ${ap.country}</small>
+              <strong>${escapeHtml(ap.city)}</strong>
+              <small>${escapeHtml(ap.name)} • ${escapeHtml(ap.country)}</small>
             </div>
           </div>
         `).join('');
@@ -2262,7 +2267,7 @@ class SkyLogApp {
     }
 
     if (field === 'date') {
-      item.isFuture = new Date(value).getTime() > Date.now();
+      item.isFuture = isFutureFlightDate(value);
     }
 
     if (field === 'flightClass') {
@@ -2312,8 +2317,8 @@ class SkyLogApp {
       return;
     }
     
-    // Import flights into persistent FlightStore (captures Undo snapshot automatically)
-    const count = this.smartIngest.importFlights(this.currentSmartExtracted);
+    // Import flights into persistent FlightStore (deduplicates & captures Undo snapshot)
+    const { added, skipped } = this.smartIngest.importFlights(this.currentSmartExtracted);
     
     // Stop live barcode scanner if still running
     this.stopBarcodeScanner();
@@ -2331,7 +2336,13 @@ class SkyLogApp {
     // Switch to flight log tab to immediately show the imported flights!
     this.switchTab('flights');
 
-    this.showToast(`🎉 Added ${count} flight${count > 1 ? 's' : ''} to your logbook`, true);
+    if (added === 0 && skipped > 0) {
+      this.showToast(`ℹ️ Skipped ${skipped} duplicate flight${skipped === 1 ? '' : 's'} already in your logbook`, false);
+    } else if (skipped > 0) {
+      this.showToast(`🎉 Added ${added} flight${added === 1 ? '' : 's'} (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)`, true);
+    } else {
+      this.showToast(`🎉 Added ${added} flight${added === 1 ? '' : 's'} to your logbook`, true);
+    }
   }
 
   toggleGeminiKeyPrompt() {
