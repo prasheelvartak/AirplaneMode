@@ -7,6 +7,7 @@ import { SmartIngestEngine } from './modules/smartIngest.js';
 import { CloudSyncService, normalizeSlug } from './modules/cloudSync.js';
 import { escapeHtml, escapeJsAttr, sanitizeColor } from './modules/sanitize.js';
 import { decodeBoardingPassFromCanvas, warmupBarcodeScanner } from './modules/bcbp.js';
+import { FlightRecapController } from './modules/recap.js';
 import { parseFlightradarCSV, exportToFlightradarCSV, formatMinutes, SEAT_TYPES, FLIGHT_CLASSES, FLIGHT_REASONS } from './modules/parser.js';
 import { AIRPORTS, getAirport, calculateDistance, extractAirportCode } from './data/airports.js';
 import { AIRLINES, AIRCRAFT_MODELS, KNOWN_REGISTRATIONS, getAircraftInfo, extractAircraftCode, extractAirlineCode } from './data/aircraft.js';
@@ -21,9 +22,12 @@ class SkyLogApp {
     this.aircraftView = new AircraftRegistryView('aircraft-registry-container');
     this.smartIngest = new SmartIngestEngine(this.store, this);
     this.cloudSync = new CloudSyncService(this.store);
+    this.recap = new FlightRecapController(this);
     
     this.editingFlightId = null;
     this.deferredPwaPrompt = null;
+    this.activeHomeYear = 'all';
+    this._toastTimer = null;
     this.activeSmartFiles = [];
     this.activeSmartModalFiles = [];
     this.currentSmartExtracted = [];
@@ -86,9 +90,10 @@ class SkyLogApp {
       this.onCloudStateChanged(state);
     });
 
-    // Check if opened via a public ?share=<slug> link
+    // Check if opened via a public ?share=<slug> or ?recap=<year> link
     const params = new URLSearchParams(window.location.search);
     const shareSlug = params.get('share');
+    const recapParam = params.get('recap');
 
     if (shareSlug) {
       this.isReadOnlyShareMode = true;
@@ -97,6 +102,9 @@ class SkyLogApp {
     } else {
       // Initial render with local data immediately
       this.onDataUpdated(this.store.getFlights(), settings);
+      if (recapParam) {
+        setTimeout(() => this.openRecapModal(recapParam), 250);
+      }
     }
 
     // Setup DOM Event Listeners
@@ -106,7 +114,7 @@ class SkyLogApp {
     this.setupSmartIngestDropzones();
 
     // Initialize Firebase Cloud Sync & handle share link loading asynchronously
-    this.initCloudAndShare(shareSlug);
+    this.initCloudAndShare(shareSlug, recapParam);
 
     // Register Service Worker for PWA
     if ('serviceWorker' in navigator) {
@@ -128,7 +136,7 @@ class SkyLogApp {
     });
   }
 
-  async initCloudAndShare(shareSlug) {
+  async initCloudAndShare(shareSlug, recapParam = null) {
     await this.cloudSync.init();
 
     if (shareSlug) {
@@ -142,6 +150,9 @@ class SkyLogApp {
         this.applyReadOnlyShareChrome(true, `🌐 Viewing ${result.displayName} (Read-Only)`);
         this.onDataUpdated(result.flights, this.store.getSettings());
         setTimeout(() => this.map.fitAll(), 250);
+        if (recapParam) {
+          setTimeout(() => this.openRecapModal(recapParam), 350);
+        }
       }
     }
   }
@@ -237,26 +248,113 @@ class SkyLogApp {
     }
   }
 
+  populateYearFilters(flights) {
+    const yearCounts = new Map();
+    let futureCount = 0;
+
+    for (const f of flights || []) {
+      if (f.isFuture) futureCount++;
+      const yr = new Date(f.date).getFullYear();
+      if (Number.isFinite(yr) && yr > 1970 && yr < 2100) {
+        const key = String(yr);
+        yearCounts.set(key, (yearCounts.get(key) || 0) + 1);
+      }
+    }
+
+    const years = Array.from(yearCounts.keys()).sort((a, b) => Number(b) - Number(a));
+
+    // Reset activeHomeYear to 'all' if previously selected year no longer exists
+    if (
+      this.activeHomeYear !== 'all' &&
+      this.activeHomeYear !== 'future' &&
+      !yearCounts.has(this.activeHomeYear)
+    ) {
+      this.activeHomeYear = 'all';
+      this.map.setFilter({ year: 'all' });
+      this.flightManager.setYearFilter('all');
+    }
+
+    // 1. Dynamically populate Flight Log #filter-year-select
+    const logSelect = document.getElementById('filter-year-select');
+    if (logSelect) {
+      let opts = `<option value="all">All Years (${(flights || []).length})</option>`;
+      if (futureCount > 0) {
+        opts += `<option value="future">📅 Scheduled / Future (${futureCount})</option>`;
+      }
+      for (const yr of years) {
+        opts += `<option value="${escapeHtml(yr)}">${escapeHtml(yr)} (${yearCounts.get(yr)})</option>`;
+      }
+      logSelect.innerHTML = opts;
+      logSelect.value = this.activeHomeYear;
+    }
+
+    // 2. Render Home Page Floating Year Filter Bar on Map tab
+    const bar = document.getElementById('map-year-filter-bar');
+    if (bar) {
+      const recapTarget = (this.activeHomeYear !== 'all' && this.activeHomeYear !== 'future')
+        ? this.activeHomeYear
+        : (years[0] || 'all');
+      const recapBtnLabel = recapTarget === 'all' ? '✨ Recap' : `✨ ${recapTarget} Wrapped`;
+
+      const pills = [
+        `<button type="button" class="year-pill-btn ${this.activeHomeYear === 'all' ? 'active' : ''}" data-year="all" onclick="window.app.setHomeYearFilter('all')">All <span class="yp-cnt">${(flights || []).length}</span></button>`,
+        ...years.map(yr => `
+          <button type="button" class="year-pill-btn ${this.activeHomeYear === yr ? 'active' : ''}" data-year="${escapeHtml(yr)}" onclick="window.app.setHomeYearFilter('${escapeHtml(yr)}')">${escapeHtml(yr)} <span class="yp-cnt">${yearCounts.get(yr)}</span></button>
+        `),
+        futureCount > 0
+          ? `<button type="button" class="year-pill-btn ${this.activeHomeYear === 'future' ? 'active' : ''}" data-year="future" onclick="window.app.setHomeYearFilter('future')">Upcoming <span class="yp-cnt">${futureCount}</span></button>`
+          : '',
+        `<span class="year-pill-divider" aria-hidden="true"></span>`,
+        `<button type="button" class="year-pill-btn year-pill-recap" onclick="window.app.openRecapModal('${escapeJsAttr(recapTarget)}')">${escapeHtml(recapBtnLabel)}</button>`
+      ].join('');
+
+      bar.innerHTML = pills;
+    }
+  }
+
+  setHomeYearFilter(year = 'all', fitMap = true) {
+    this.activeHomeYear = year || 'all';
+    this.map.setFilter({ year: this.activeHomeYear });
+    this.flightManager.setYearFilter(this.activeHomeYear);
+
+    const logSelect = document.getElementById('filter-year-select');
+    if (logSelect && Array.from(logSelect.options).some(o => o.value === this.activeHomeYear)) {
+      logSelect.value = this.activeHomeYear;
+    }
+
+    const allFlights = this.getActiveFlights();
+    this.populateYearFilters(allFlights);
+
+    const mapVisibleFlights = this.map.getFilteredFlights();
+    this.updateMapCountPills(mapVisibleFlights.length);
+    this.updateHeaderSummary(mapVisibleFlights);
+
+    if (fitMap && this.currentTab === 'map' && mapVisibleFlights.length > 0) {
+      this.map.fitAll();
+    }
+  }
+
+  updateMapCountPills(count) {
+    const pillEl = document.getElementById('map-active-routes-pill');
+    const mobilePillEl = document.getElementById('map-mobile-pill');
+    const yearSuffix = this.activeHomeYear === 'all'
+      ? ''
+      : (this.activeHomeYear === 'future' ? ' · Upcoming' : ` · ${this.activeHomeYear}`);
+    const text = `${count} Flight${count === 1 ? '' : 's'}${yearSuffix}`;
+    if (pillEl) pillEl.textContent = text;
+    if (mobilePillEl) mobilePillEl.textContent = text;
+  }
+
   onMapAirlineFilterChanged(airlineVal) {
     this.map.setFilter({ airline: airlineVal });
 
     const clearBtn = document.getElementById('map-airline-clear-btn');
-    const pillEl = document.getElementById('map-active-routes-pill');
-    const mobilePillEl = document.getElementById('map-mobile-pill');
-    const allFlights = this.getActiveFlights();
+    const visibleFlights = this.map.getFilteredFlights();
 
-    if (airlineVal === 'all') {
-      if (clearBtn) clearBtn.style.display = 'none';
-      if (pillEl) pillEl.textContent = `${allFlights.length} Flights`;
-      if (mobilePillEl) mobilePillEl.textContent = `${allFlights.length} Flights`;
-      this.map.fitAll();
-    } else {
-      if (clearBtn) clearBtn.style.display = 'inline';
-      const count = allFlights.filter(f => (f.airlineCode === airlineVal || (f.airlineRaw && f.airlineRaw.includes(airlineVal)))).length;
-      if (pillEl) pillEl.textContent = `${count} Flights`;
-      if (mobilePillEl) mobilePillEl.textContent = `${count} Flights`;
-      
-      // Auto center map to filtered airline routes
+    if (clearBtn) clearBtn.style.display = airlineVal === 'all' ? 'none' : 'inline';
+    this.updateMapCountPills(visibleFlights.length);
+    this.updateHeaderSummary(visibleFlights);
+    if (visibleFlights.length > 0) {
       this.map.fitAll();
     }
   }
@@ -268,16 +366,13 @@ class SkyLogApp {
   }
 
   onDataUpdated(flights, settings) {
-    // 1. Update Map & Airline Filter
+    // 1. Update Map, Airline Filter & Dynamic Home/Log Year Filters
     this.map.setFlights(flights);
     this.populateMapAirlineFilter(flights);
+    this.populateYearFilters(flights);
 
-    // Update map pill count dynamically to match total flights in logbook
-    const pillEl = document.getElementById('map-active-routes-pill');
-    const mobilePillEl = document.getElementById('map-mobile-pill');
-    const flightCountText = `${flights.length} Flight${flights.length === 1 ? '' : 's'}`;
-    if (pillEl) pillEl.textContent = flightCountText;
-    if (mobilePillEl) mobilePillEl.textContent = flightCountText;
+    const visibleFlights = this.map.getFilteredFlights();
+    this.updateMapCountPills(visibleFlights.length);
 
     // 2. Update Flight Log Manager
     this.flightManager.setFlights(flights);
@@ -288,8 +383,11 @@ class SkyLogApp {
     // 4. Update Analytics View
     this.renderAnalytics(flights);
 
-    // 5. Update Header Stats
-    this.updateHeaderSummary(flights);
+    // 5. Update Header Stats (respects active home year filter)
+    this.updateHeaderSummary(visibleFlights);
+
+    // 6. Update Undo Banner in Data & Backup
+    this.renderUndoBanner();
   }
 
   updateHeaderSummary(flights) {
@@ -948,7 +1046,40 @@ class SkyLogApp {
     if (confirm('Are you sure you want to delete this flight entry?')) {
       this.store.deleteFlight(flightId);
       this.closeModal('flight-detail-modal');
+      this.showToast('🗑️ Deleted 1 flight', true);
     }
+  }
+
+  confirmDeleteSelectedFlights() {
+    const selectedIds = this.flightManager.getSelectedIds();
+    if (selectedIds.length === 0) return;
+
+    const count = selectedIds.length;
+    const confirmed = confirm(
+      `Delete ${count} selected flight${count === 1 ? '' : 's'}?\n\nYou can click "Undo" right after if you change your mind.`
+    );
+    if (!confirmed) return;
+
+    const removed = this.store.deleteFlights(selectedIds);
+    this.flightManager.clearSelection();
+    if (removed > 0) {
+      this.showToast(`🗑️ Deleted ${removed} flight${removed === 1 ? '' : 's'}`, true);
+    }
+  }
+
+  exportSelectedFlightsCSV() {
+    const selected = this.flightManager.getSelectedFlights();
+    if (selected.length === 0) return;
+
+    const csvContent = exportToFlightradarCSV(selected);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `airplanemode_selected_${selected.length}_flights_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.showToast(`📄 Exported ${selected.length} selected flight${selected.length === 1 ? '' : 's'} to CSV`, false);
   }
 
   updateFormDistancePreview() {
@@ -1055,10 +1186,13 @@ class SkyLogApp {
       return;
     }
 
+    const existingCount = this.store.getFlights().length;
+    const defaultMerge = existingCount > 0;
+
     container.innerHTML = `
       <div class="import-preview-box">
         <div class="alert alert-success">
-          ✅ Successfully parsed <strong>${flights.length} flights</strong>! Ready to import.
+          ✅ Successfully parsed <strong>${flights.length} flight${flights.length === 1 ? '' : 's'}</strong>! Ready to import.
         </div>
         <div class="preview-table-wrap">
           <table class="flight-table sub-table">
@@ -1075,12 +1209,12 @@ class SkyLogApp {
             <tbody>
               ${flights.slice(0, 5).map(f => `
                 <tr>
-                  <td>${f.date}</td>
-                  <td><strong>${f.flightNumber}</strong></td>
-                  <td>${f.fromCode} ➔ ${f.toCode}</td>
-                  <td>${f.airlineCode || f.airlineRaw}</td>
-                  <td>${f.aircraftCode || f.aircraftRaw}</td>
-                  <td>${f.distanceKm.toLocaleString()} km</td>
+                  <td>${escapeHtml(f.date)}</td>
+                  <td><strong>${escapeHtml(f.flightNumber)}</strong></td>
+                  <td>${escapeHtml(f.fromCode)} ➔ ${escapeHtml(f.toCode)}</td>
+                  <td>${escapeHtml(f.airlineCode || f.airlineRaw)}</td>
+                  <td>${escapeHtml(f.aircraftCode || f.aircraftRaw)}</td>
+                  <td>${(f.distanceKm || 0).toLocaleString()} km</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -1088,22 +1222,71 @@ class SkyLogApp {
           ${flights.length > 5 ? `<div class="text-muted text-center p-2">+ ${flights.length - 5} more flights</div>` : ''}
         </div>
         <div class="import-mode-choice mt-3">
-          <label><input type="radio" name="import-mode" value="replace" checked> Overwrite current log</label>
-          <label class="ml-4"><input type="radio" name="import-mode" value="merge"> Merge with current flights</label>
+          <label>
+            <input type="radio" name="import-mode" value="merge" ${defaultMerge ? 'checked' : ''} onchange="window.app.onCSVImportModeChange(this.value)">
+            Merge with current flights (Recommended)
+          </label>
+          <label class="ml-4">
+            <input type="radio" name="import-mode" value="replace" ${!defaultMerge ? 'checked' : ''} onchange="window.app.onCSVImportModeChange(this.value)">
+            Overwrite current log
+          </label>
         </div>
-        <div class="modal-footer mt-4">
-          <button class="btn btn-primary" onclick="window.app.confirmImport()">Import ${flights.length} Flights</button>
+        <div id="csv-overwrite-warning" class="alert alert-warning mt-3" style="display: ${!defaultMerge && existingCount > 0 ? 'block' : 'none'};">
+          ⚠️ <strong>Overwrite Warning:</strong> Importing in overwrite mode will replace all <strong>${existingCount} existing flight${existingCount === 1 ? '' : 's'}</strong> in your current logbook.
+        </div>
+        <div class="modal-footer mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" onclick="window.app.cancelCSVImport()">✕ Cancel</button>
+          <button type="button" class="btn btn-primary" onclick="window.app.confirmImport()">Import ${flights.length} Flight${flights.length === 1 ? '' : 's'}</button>
         </div>
       </div>
     `;
   }
 
+  onCSVImportModeChange(mode) {
+    const warnEl = document.getElementById('csv-overwrite-warning');
+    const existingCount = this.store.getFlights().length;
+    if (warnEl) {
+      warnEl.style.display = (mode === 'replace' && existingCount > 0) ? 'block' : 'none';
+    }
+  }
+
+  cancelCSVImport() {
+    this.parsedImportFlights = [];
+    const container = document.getElementById('csv-import-preview');
+    const fileInput = document.getElementById('csv-file-input');
+    if (container) container.innerHTML = '';
+    if (fileInput) fileInput.value = '';
+    this.closeModal('csv-import-modal');
+    this.showToast('Batch CSV import cancelled', false);
+  }
+
   confirmImport() {
     if (!this.parsedImportFlights || this.parsedImportFlights.length === 0) return;
-    const mode = document.querySelector('input[name="import-mode"]:checked')?.value || 'replace';
-    this.store.importFlights(this.parsedImportFlights, mode);
+    const mode = document.querySelector('input[name="import-mode"]:checked')?.value || 'merge';
+    const existingCount = this.store.getFlights().length;
+    const incomingCount = this.parsedImportFlights.length;
+
+    if (mode === 'replace' && existingCount > 0) {
+      const ok = confirm(
+        `⚠️ Overwrite your current flight log?\n\nThis will replace all ${existingCount} existing flight${existingCount === 1 ? '' : 's'} with ${incomingCount} imported flight${incomingCount === 1 ? '' : 's'}.\n\nYou can still click "Undo" right after importing if needed.`
+      );
+      if (!ok) return;
+    }
+
+    const addedCount = this.store.importFlights(this.parsedImportFlights, mode);
+    this.parsedImportFlights = [];
+    const container = document.getElementById('csv-import-preview');
+    const fileInput = document.getElementById('csv-file-input');
+    if (container) container.innerHTML = '';
+    if (fileInput) fileInput.value = '';
+
     this.closeModal('csv-import-modal');
-    alert(`Successfully imported ${this.parsedImportFlights.length} flights!`);
+    this.switchTab('flights');
+
+    const msg = mode === 'replace'
+      ? `✅ Replaced log with ${incomingCount} imported flight${incomingCount === 1 ? '' : 's'}`
+      : `✅ Merged ${addedCount} new flight${addedCount === 1 ? '' : 's'} (${incomingCount - addedCount} duplicate${incomingCount - addedCount === 1 ? '' : 's'} skipped)`;
+    this.showToast(msg, true);
   }
 
   exportCSV() {
@@ -1133,23 +1316,91 @@ class SkyLogApp {
   resetData() {
     if (confirm('Reset your flight log back to the starter demo dataset (2 flights)?')) {
       this.store.resetToSample();
+      this.showToast('🔄 Reloaded starter demo flights', true);
     }
   }
 
   clearData() {
-    if (confirm('Are you sure you want to clear all flights from your log? This cannot be undone unless you have a CSV backup.')) {
+    if (confirm('Are you sure you want to clear all flights from your log? You can click Undo right after if needed.')) {
       this.store.clearAll();
+      this.showToast('🗑️ Cleared flight log', true);
     }
+  }
+
+  // --- Undo Toast & Data Backup Undo Banner ---
+
+  showToast(message, showUndo = false) {
+    const bar = document.getElementById('undo-toast-bar');
+    const msgEl = document.getElementById('undo-toast-message');
+    const undoBtn = document.getElementById('undo-toast-btn');
+    if (!bar || !msgEl) return;
+
+    if (this._toastTimer) {
+      clearTimeout(this._toastTimer);
+      this._toastTimer = null;
+    }
+
+    msgEl.textContent = message;
+    if (undoBtn) {
+      undoBtn.style.display = (showUndo && this.store.getUndoSnapshot()) ? 'inline-flex' : 'none';
+    }
+    bar.style.display = 'flex';
+    this.renderUndoBanner();
+
+    this._toastTimer = setTimeout(() => {
+      this.hideToast();
+    }, showUndo ? 15000 : 5500);
+  }
+
+  hideToast() {
+    const bar = document.getElementById('undo-toast-bar');
+    if (bar) bar.style.display = 'none';
+    if (this._toastTimer) {
+      clearTimeout(this._toastTimer);
+      this._toastTimer = null;
+    }
+  }
+
+  undoLastChange() {
+    const snap = this.store.undoLastAction();
+    if (!snap) {
+      this.hideToast();
+      return;
+    }
+    this.flightManager.clearSelection();
+    this.hideToast();
+    this.renderUndoBanner();
+    this.showToast(`↩️ Undid: ${snap.label} (restored ${snap.previousCount} flight${snap.previousCount === 1 ? '' : 's'})`, false);
+  }
+
+  renderUndoBanner() {
+    const el = document.getElementById('io-undo-banner');
+    if (!el) return;
+    const snap = this.store.getUndoSnapshot();
+    if (!snap || this.isReadOnlyShareMode) {
+      el.style.display = 'none';
+      el.innerHTML = '';
+      return;
+    }
+    el.style.display = 'flex';
+    el.innerHTML = `
+      <span class="io-undo-text">Last change: <strong>${escapeHtml(snap.label)}</strong></span>
+      <button type="button" class="btn btn-secondary btn-xs" onclick="window.app.undoLastChange()">↩️ Undo (${snap.previousCount} flights)</button>
+    `;
+  }
+
+  // --- Yearly Recap Modal ---
+
+  openRecapModal(year = null, mode = 'story') {
+    const targetYear = year || (this.activeHomeYear !== 'all' && this.activeHomeYear !== 'future' ? this.activeHomeYear : null);
+    this.recap.open(targetYear, mode);
   }
 
   // --- Filtering Helpers ---
 
   filterByYear(year) {
     this.switchTab('flights');
-    const select = document.getElementById('filter-year-select');
-    if (select) select.value = year;
-    this.flightManager.setYearFilter(year);
-    this.map.setFilter({ year });
+    this.setHomeYearFilter(year, false);
   }
 
   filterByPair(from, to) {
@@ -1166,15 +1417,13 @@ class SkyLogApp {
 
   clearSearchFilters() {
     const searchInput = document.getElementById('flight-search-input');
-    const yearSelect = document.getElementById('filter-year-select');
     const classSelect = document.getElementById('filter-class-select');
     if (searchInput) searchInput.value = '';
-    if (yearSelect) yearSelect.value = 'all';
     if (classSelect) classSelect.value = 'all';
     this.flightManager.setSearch('');
-    this.flightManager.setYearFilter('all');
     this.flightManager.setClassFilter('all');
-    this.map.setFilter({ year: 'all', search: '', airline: 'all', aircraft: 'all' });
+    this.map.setFilter({ search: '', airline: 'all', aircraft: 'all' });
+    this.setHomeYearFilter('all', false);
   }
 
   // --- Event Listeners Attachment ---
@@ -1197,13 +1446,11 @@ class SkyLogApp {
       });
     }
 
-    // Filter Year Select
+    // Filter Year Select (synced with home map year pills)
     const yearSelect = document.getElementById('filter-year-select');
     if (yearSelect) {
       yearSelect.addEventListener('change', (e) => {
-        const val = e.target.value;
-        this.flightManager.setYearFilter(val);
-        this.map.setFilter({ year: val });
+        this.setHomeYearFilter(e.target.value, false);
       });
     }
 
@@ -1274,12 +1521,18 @@ class SkyLogApp {
       });
     });
 
-    // Close active modal on Escape key (ensuring live camera scanner stops)
+    // Keyboard shortcuts: Escape closes modals, Left/Right advances Yearly Recap slides
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal-overlay.active').forEach(modal => {
           this.closeModal(modal);
         });
+        return;
+      }
+      const recapModal = document.getElementById('recap-modal');
+      if (recapModal && recapModal.classList.contains('active')) {
+        if (e.key === 'ArrowRight') this.recap.nextSlide();
+        else if (e.key === 'ArrowLeft') this.recap.prevSlide();
       }
     });
 
@@ -1297,6 +1550,8 @@ class SkyLogApp {
       modal.classList.remove('active');
       if (modal.id === 'smart-ingest-modal') {
         this.stopBarcodeScanner();
+      } else if (modal.id === 'recap-modal') {
+        this.recap.close();
       }
     }
   }
@@ -1883,9 +2138,14 @@ class SkyLogApp {
             <h4 class="text-white font-bold">🎉 Extracted ${flights.length} Flight${flights.length > 1 ? 's' : ''}</h4>
             <small class="text-muted text-xs">Review or tap ✏️ to edit details before adding to logbook</small>
           </div>
-          <button class="btn btn-primary btn-sm" onclick="window.app.confirmAllSmartFlights('${safeCid}')">
-            ✅ Add ${flights.length} Flight${flights.length > 1 ? 's' : ''} to Logbook
-          </button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.cancelSmartImport('${safeCid}')">
+              ✕ Cancel
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.app.confirmAllSmartFlights('${safeCid}')">
+              ✅ Add ${flights.length} Flight${flights.length > 1 ? 's' : ''} to Logbook
+            </button>
+          </div>
         </div>
 
         <div class="smart-flights-list">
@@ -1952,7 +2212,7 @@ class SkyLogApp {
                   </div>
                   <div class="col-span-2">
                     <label class="text-muted block mb-1">Aircraft Model</label>
-                    <input type="text" class="form-control form-control-sm" value="${f.aircraftRaw || ''}" placeholder="e.g. Boeing 777-300ER" onchange="window.app.updateExtractedFlight(${idx}, 'aircraftRaw', this.value, '${containerId}')">
+                    <input type="text" class="form-control form-control-sm" value="${escapeHtml(f.aircraftRaw || '')}" placeholder="e.g. Boeing 777-300ER" onchange="window.app.updateExtractedFlight(${idx}, 'aircraftRaw', this.value, '${safeCid}')">
                   </div>
                 </div>
               </div>
@@ -2030,13 +2290,29 @@ class SkyLogApp {
     this.renderSmartResults(this.currentSmartExtracted, containerId);
   }
 
+  cancelSmartImport(containerId) {
+    this.stopBarcodeScanner();
+    this.currentSmartExtracted = [];
+    this.clearSmartFile();
+    this.clearSmartModalFile();
+    const container = document.getElementById(containerId);
+    if (container) {
+      container.style.display = 'none';
+      container.innerHTML = '';
+    }
+    if (containerId === 'smart-modal-extracted-results') {
+      this.closeModal('smart-ingest-modal');
+    }
+    this.showToast('Batch import cancelled — nothing was added', false);
+  }
+
   confirmAllSmartFlights(containerId) {
     if (!this.currentSmartExtracted || this.currentSmartExtracted.length === 0) {
       alert('No flights to add.');
       return;
     }
     
-    // Import flights into persistent FlightStore
+    // Import flights into persistent FlightStore (captures Undo snapshot automatically)
     const count = this.smartIngest.importFlights(this.currentSmartExtracted);
     
     // Stop live barcode scanner if still running
@@ -2046,6 +2322,7 @@ class SkyLogApp {
     this.closeModal('smart-ingest-modal');
     
     // Clear preview & state
+    this.currentSmartExtracted = [];
     this.clearSmartFile();
     this.clearSmartModalFile();
     const container = document.getElementById(containerId);
@@ -2054,7 +2331,7 @@ class SkyLogApp {
     // Switch to flight log tab to immediately show the imported flights!
     this.switchTab('flights');
 
-    alert(`🎉 Successfully added ${count} flight${count > 1 ? 's' : ''} to your AirplaneMode logbook!`);
+    this.showToast(`🎉 Added ${count} flight${count > 1 ? 's' : ''} to your logbook`, true);
   }
 
   toggleGeminiKeyPrompt() {

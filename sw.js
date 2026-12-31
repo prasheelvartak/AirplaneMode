@@ -1,5 +1,5 @@
-// AirplaneMode Service Worker v7.0
-const CACHE_NAME = 'airplanemode-v7';
+// AirplaneMode Service Worker v8.0
+const CACHE_NAME = 'airplanemode-v8';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -8,6 +8,7 @@ const ASSETS_TO_CACHE = [
   '/js/config/firebaseConfig.js',
   '/js/modules/sanitize.js',
   '/js/modules/bcbp.js',
+  '/js/modules/recap.js',
   '/js/modules/cloudSync.js',
   '/js/modules/map.js',
   '/js/modules/flights.js',

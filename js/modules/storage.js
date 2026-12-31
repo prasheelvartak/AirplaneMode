@@ -11,6 +11,7 @@ export class FlightStore {
   constructor() {
     this.flights = [];
     this.listeners = [];
+    this.lastUndoSnapshot = null;
     this.settings = {
       distanceUnit: 'km', // 'km' or 'mi'
       theme: 'dark'
@@ -81,6 +82,42 @@ export class FlightStore {
     return this.settings;
   }
 
+  captureUndoSnapshot(label = 'last change') {
+    try {
+      this.lastUndoSnapshot = {
+        label,
+        timestamp: Date.now(),
+        previousCount: this.flights.length,
+        flights: JSON.parse(JSON.stringify(this.flights))
+      };
+    } catch (e) {
+      this.lastUndoSnapshot = {
+        label,
+        timestamp: Date.now(),
+        previousCount: this.flights.length,
+        flights: this.flights.map(f => ({ ...f }))
+      };
+    }
+  }
+
+  getUndoSnapshot() {
+    return this.lastUndoSnapshot;
+  }
+
+  clearUndoSnapshot() {
+    this.lastUndoSnapshot = null;
+  }
+
+  undoLastAction() {
+    if (!this.lastUndoSnapshot) return null;
+    const snap = this.lastUndoSnapshot;
+    this.lastUndoSnapshot = null;
+    this.flights = snap.flights || [];
+    this.flights.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    this.save();
+    return snap;
+  }
+
   updateSettings(newSettings) {
     this.settings = { ...this.settings, ...newSettings };
     this.save();
@@ -103,13 +140,35 @@ export class FlightStore {
   }
 
   deleteFlight(id) {
+    this.captureUndoSnapshot('Deleted 1 flight');
     this.flights = this.flights.filter(f => f.id !== id);
     this.save();
   }
 
+  deleteFlights(ids) {
+    const idSet = new Set(ids || []);
+    if (idSet.size === 0) return 0;
+    const before = this.flights.length;
+    const remaining = this.flights.filter(f => !idSet.has(f.id));
+    const removedCount = before - remaining.length;
+    if (removedCount === 0) return 0;
+    this.captureUndoSnapshot(`Deleted ${removedCount} flight${removedCount === 1 ? '' : 's'}`);
+    this.flights = remaining;
+    this.save();
+    return removedCount;
+  }
+
   importFlights(newFlights, mode = 'replace') {
+    const count = (newFlights || []).length;
+    const actionLabel = mode === 'replace'
+      ? `Overwrote log with ${count} imported flight${count === 1 ? '' : 's'}`
+      : `Merged ${count} imported flight${count === 1 ? '' : 's'}`;
+    this.captureUndoSnapshot(actionLabel);
+
+    let addedCount = 0;
     if (mode === 'replace') {
       this.flights = newFlights;
+      addedCount = count;
     } else {
       // Merge mode
       const existingKeys = new Set(this.flights.map(f => `${f.date}_${f.flightNumber}_${f.fromCode}_${f.toCode}`));
@@ -118,25 +177,34 @@ export class FlightStore {
         if (!existingKeys.has(key)) {
           this.flights.push(nf);
           existingKeys.add(key);
+          addedCount++;
         }
       }
     }
     this.flights.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     this.save();
+    return addedCount;
   }
 
   resetToSample() {
+    this.captureUndoSnapshot('Reloaded starter demo flights');
     this.flights = parseFlightradarCSV(SAMPLE_CSV);
     this.save();
   }
 
-  setFlights(flights) {
+  setFlights(flights, undoLabel = null) {
+    if (undoLabel) {
+      this.captureUndoSnapshot(undoLabel);
+    }
     this.flights = flights || [];
     this.flights.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     this.save();
   }
 
   clearAll() {
+    if (this.flights.length > 0) {
+      this.captureUndoSnapshot(`Cleared ${this.flights.length} flights`);
+    }
     this.flights = [];
     this.save();
   }

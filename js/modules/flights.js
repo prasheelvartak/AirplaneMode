@@ -27,16 +27,66 @@ export class FlightLogManager {
     this.currentPage = 1;
     this.pageSize = 20;
     this.readOnly = false;
+    this.selectedIds = new Set();
   }
 
   setReadOnly(flag) {
     this.readOnly = Boolean(flag);
+    if (this.readOnly) this.selectedIds.clear();
     this.render();
   }
 
   setFlights(flights) {
     this.flights = flights;
+    const validIds = new Set((flights || []).map(f => f.id));
+    for (const id of Array.from(this.selectedIds)) {
+      if (!validIds.has(id)) this.selectedIds.delete(id);
+    }
     this.applyFilters();
+  }
+
+  toggleSelect(id, checked) {
+    if (!id || this.readOnly) return;
+    if (typeof checked === 'boolean') {
+      if (checked) this.selectedIds.add(id);
+      else this.selectedIds.delete(id);
+    } else {
+      if (this.selectedIds.has(id)) this.selectedIds.delete(id);
+      else this.selectedIds.add(id);
+    }
+    this.render();
+  }
+
+  toggleSelectPage(checked) {
+    if (this.readOnly) return;
+    const startIdx = (this.currentPage - 1) * this.pageSize;
+    const pageFlights = this.filteredFlights.slice(startIdx, startIdx + this.pageSize);
+    for (const f of pageFlights) {
+      if (checked) this.selectedIds.add(f.id);
+      else this.selectedIds.delete(f.id);
+    }
+    this.render();
+  }
+
+  selectAllFiltered() {
+    if (this.readOnly) return;
+    for (const f of this.filteredFlights) {
+      this.selectedIds.add(f.id);
+    }
+    this.render();
+  }
+
+  clearSelection() {
+    this.selectedIds.clear();
+    this.render();
+  }
+
+  getSelectedIds() {
+    return Array.from(this.selectedIds);
+  }
+
+  getSelectedFlights() {
+    return this.flights.filter(f => this.selectedIds.has(f.id));
   }
 
   setSearch(query) {
@@ -170,6 +220,7 @@ export class FlightLogManager {
   render() {
     const tableContainer = document.getElementById(this.tableContainerId);
     const paginationContainer = document.getElementById(this.paginationContainerId);
+    const bulkBar = document.getElementById('flight-bulk-action-bar');
     if (!tableContainer) return;
 
     const total = this.filteredFlights.length;
@@ -183,6 +234,39 @@ export class FlightLogManager {
     const countBadge = document.getElementById('flight-filtered-count');
     if (countBadge) {
       countBadge.textContent = `${total} flight${total === 1 ? '' : 's'}`;
+    }
+
+    // Update Bulk Action Bar
+    const selectedCount = this.selectedIds.size;
+    if (bulkBar) {
+      if (!this.readOnly && selectedCount > 0) {
+        const canSelectMoreFiltered = total > pageFlights.length && selectedCount < total;
+        bulkBar.style.display = 'flex';
+        bulkBar.innerHTML = `
+          <div class="bulk-bar-left">
+            <span class="bulk-count-pill">☑️ <strong>${selectedCount}</strong> selected</span>
+            ${canSelectMoreFiltered ? `
+              <button type="button" class="btn btn-secondary btn-xs" onclick="window.app.flightManager.selectAllFiltered()">
+                Select all ${total} matching
+              </button>
+            ` : ''}
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.app.flightManager.clearSelection()">
+              Clear
+            </button>
+          </div>
+          <div class="bulk-bar-right">
+            <button type="button" class="btn btn-secondary btn-xs" onclick="window.app.exportSelectedFlightsCSV()">
+              📄 Export Selected CSV
+            </button>
+            <button type="button" class="btn btn-danger btn-xs" onclick="window.app.confirmDeleteSelectedFlights()">
+              🗑️ Delete Selected (${selectedCount})
+            </button>
+          </div>
+        `;
+      } else {
+        bulkBar.style.display = 'none';
+        bulkBar.innerHTML = '';
+      }
     }
 
     const sortIcon = (col) => {
@@ -203,10 +287,25 @@ export class FlightLogManager {
       return;
     }
 
+    const allPageSelected = pageFlights.length > 0 && pageFlights.every(f => this.selectedIds.has(f.id));
+    const somePageSelected = pageFlights.some(f => this.selectedIds.has(f.id)) && !allPageSelected;
+
     tableContainer.innerHTML = `
       <table class="flight-table">
         <thead>
           <tr>
+            ${this.readOnly ? '' : `
+              <th class="cell-select" onclick="event.stopPropagation()">
+                <input
+                  type="checkbox"
+                  id="flight-select-all-page"
+                  class="flight-row-checkbox"
+                  aria-label="Select all flights on this page"
+                  ${allPageSelected ? 'checked' : ''}
+                  onchange="window.app.flightManager.toggleSelectPage(this.checked)"
+                >
+              </th>
+            `}
             <th class="cursor-pointer" onclick="window.app.flightManager.setSort('date')">Date ${sortIcon('date')}</th>
             <th class="cursor-pointer" onclick="window.app.flightManager.setSort('flightNumber')">Flight ${sortIcon('flightNumber')}</th>
             <th class="cursor-pointer" onclick="window.app.flightManager.setSort('fromCode')">Origin ${sortIcon('fromCode')}</th>
@@ -224,13 +323,25 @@ export class FlightLogManager {
         <tbody>
           ${pageFlights.map(f => {
             const isFuture = f.isFuture;
+            const isSelected = !this.readOnly && this.selectedIds.has(f.id);
             const classBadgeClass = f.flightClass === 4 ? 'class-first' : f.flightClass === 3 ? 'class-biz' : f.flightClass === 2 ? 'class-prem' : 'class-eco';
             const airlineInfo = AIRLINES[f.airlineCode];
             const airlineColor = sanitizeColor(airlineInfo ? airlineInfo.color : '#38bdf8');
             const safeId = escapeJsAttr(f.id);
 
             return `
-              <tr class="flight-table-row ${isFuture ? 'row-future' : ''}" onclick="window.app.showFlightDetail('${safeId}')">
+              <tr class="flight-table-row ${isFuture ? 'row-future' : ''} ${isSelected ? 'row-selected' : ''}" onclick="window.app.showFlightDetail('${safeId}')">
+                ${this.readOnly ? '' : `
+                  <td class="cell-select" onclick="event.stopPropagation()">
+                    <input
+                      type="checkbox"
+                      class="flight-row-checkbox"
+                      aria-label="Select flight ${escapeHtml(f.flightNumber || '')}"
+                      ${isSelected ? 'checked' : ''}
+                      onchange="window.app.flightManager.toggleSelect('${safeId}', this.checked)"
+                    >
+                  </td>
+                `}
                 <td class="cell-date">
                   <span class="flight-date-val">${escapeHtml(f.date)}</span>
                   ${isFuture ? '<span class="badge-future">Scheduled</span>' : ''}
@@ -288,6 +399,12 @@ export class FlightLogManager {
         </tbody>
       </table>
     `;
+
+    // Set indeterminate visual state on select-all checkbox when partially selected
+    const selectAllEl = document.getElementById('flight-select-all-page');
+    if (selectAllEl) {
+      selectAllEl.indeterminate = somePageSelected;
+    }
 
     // Render Pagination Controls
     if (paginationContainer) {
